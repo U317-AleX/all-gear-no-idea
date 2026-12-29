@@ -6,6 +6,7 @@ import hashlib
 import html
 import io
 import os
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -48,6 +49,28 @@ def _safe_money(amount: Optional[Decimal], opts: ExportOptions, allow_aggregate:
     if not opts.include_price_details and not allow_aggregate:
         return "¥***"
     return fmt_cny(amount)
+
+
+_MONEY_PATTERN = re.compile(r"¥[\d,]+(?:\.\d+)?")
+
+
+def _sanitize_prescription_text(
+    text: str,
+    item: PrescriptionItem,
+    safe_name: str,
+    all_tool_names: Sequence[str],
+    opts: ExportOptions,
+) -> str:
+    result = text or ""
+    if not opts.include_tool_names:
+        if item.name:
+            result = result.replace(item.name, safe_name)
+        for other in all_tool_names:
+            if other and other != item.name:
+                result = result.replace(other, "某同类工具")
+    if not opts.include_price_details:
+        result = _MONEY_PATTERN.sub("¥***", result)
+    return result
 
 
 def _barcode_pattern(seed: str) -> List[int]:
@@ -281,12 +304,15 @@ def render_report_png(report: AuditReport, options: Optional[ExportOptions] = No
     if not top_prescriptions:
         top_prescriptions = report.prescriptions[: (4 if is_full else 2)]
 
+    all_tool_names = [p.name for p in report.prescriptions]
     # 估算动态块高度
     presc_height = 0
-    presc_wrapped: List[Tuple[PrescriptionItem, List[str]]] = []
+    presc_wrapped: List[Tuple[PrescriptionItem, str, List[str]]] = []
     for idx, p in enumerate(top_prescriptions, start=1):
-        r_lines = _wrap_text(dd, p.roast, f_small, inner_w - 36)
-        presc_wrapped.append((p, r_lines))
+        t_name = _safe_tool_name(p, idx, opts)
+        clean_roast = _sanitize_prescription_text(p.roast, p, t_name, all_tool_names, opts)
+        r_lines = _wrap_text(dd, clean_roast, f_small, inner_w - 36)
+        presc_wrapped.append((p, t_name, r_lines))
         presc_height += 72 + len(r_lines) * 26 + 22
 
     unlocked_ach = [a for a in report.achievements if a.unlocked]
@@ -495,13 +521,12 @@ def render_report_png(report: AuditReport, options: Optional[ExportOptions] = No
         y += 40
 
         color_map = {"red": red, "amber": amber, "blue": blue, "green": green, "yellow": amber, "slate": muted}
-        for idx, (p, r_lines) in enumerate(presc_wrapped, start=1):
+        for idx, (p, t_name, r_lines) in enumerate(presc_wrapped, start=1):
             p_col = color_map.get(p.action_color, muted)
             card_h = 62 + len(r_lines) * 26 + 14
             draw.rectangle([inner_x1, y, inner_x2, y + card_h], fill=paper_alt, outline=border, width=1)
             draw.rectangle([inner_x1, y, inner_x1 + 5, y + card_h], fill=p_col)
 
-            t_name = _safe_tool_name(p, idx, opts)
             draw.text((inner_x1 + 16, y + 10), f"{idx:02d} / {t_name}", fill=ink, font=f_body_bold)
 
             # 右上角处方标签
@@ -735,13 +760,15 @@ def render_report_svg(report: AuditReport, options: Optional[ExportOptions] = No
     y += box_h + 22
 
     if top_presc:
+        all_tool_names = [p.name for p in report.prescriptions]
         parts.append(f'<text x="{ix1}" y="{y}" font-size="16" font-weight="700" fill="#1B1D1F">■ 重点劝退处方</text>')
         y += 16
         for idx, p in enumerate(top_presc, start=1):
-            r_lines = _wrap_chars(p.roast, 56 if is_full else 42)
+            t_name = _safe_tool_name(p, idx, opts)
+            clean_roast = _sanitize_prescription_text(p.roast, p, t_name, all_tool_names, opts)
+            r_lines = _wrap_chars(clean_roast, 56 if is_full else 42)
             ch = 48 + len(r_lines) * 20 + 10
             parts.append(f'<rect x="{ix1}" y="{y}" width="{iw}" height="{ch}" fill="#F5F0E6" stroke="#CDC5B8"/>')
-            t_name = _safe_tool_name(p, idx, opts)
             parts.append(f'<text x="{ix1 + 12}" y="{y + 22}" font-size="14" font-weight="700" fill="#1B1D1F">{idx:02d} / {html.escape(t_name)}</text>')
             parts.append(f'<text x="{ix2 - 12}" y="{y + 22}" text-anchor="end" font-size="13" font-weight="700" fill="#C62829">[{html.escape(p.action_label)}]</text>')
             stat = (
@@ -813,10 +840,14 @@ def render_report_html(report: AuditReport, options: Optional[ExportOptions] = N
     cfg_pct = f"{int(round(report.billing.overall_config_ratio * 100))}%" if report.billing.overall_config_ratio is not None else "未记录"
 
     # 处方列表 HTML
+    all_tool_names = [p.name for p in report.prescriptions]
     presc_rows: List[str] = []
     shown = report.prescriptions if is_full else [p for p in report.prescriptions if p.action != "keep"][:4]
     for idx, p in enumerate(shown, start=1):
-        t_name = html.escape(_safe_tool_name(p, idx, opts))
+        safe_name = _safe_tool_name(p, idx, opts)
+        t_name = html.escape(safe_name)
+        clean_roast = _sanitize_prescription_text(p.roast, p, safe_name, all_tool_names, opts)
+        clean_reason = _sanitize_prescription_text(p.reason, p, safe_name, all_tool_names, opts)
         cost_line = (
             f"一次性购入 {_safe_money(p.purchase_cost_cny, opts)} · 每周使用 {p.weekly_uses:g} 次"
             if p.is_hardware and p.billing_cycle == "one_time"
@@ -831,8 +862,8 @@ def render_report_html(report: AuditReport, options: Optional[ExportOptions] = N
                 <span class="rx-badge badge-{html.escape(p.action_color)}">{html.escape(p.action_badge)}</span>
               </div>
               <div class="rx-meta mono">{html.escape(cost_line)}</div>
-              <p class="rx-roast">{html.escape(p.roast)}</p>
-              <div class="rx-reason">诊断依据：{html.escape(p.reason)}</div>
+              <p class="rx-roast">{html.escape(clean_roast)}</p>
+              <div class="rx-reason">诊断依据：{html.escape(clean_reason)}</div>
             </div>
             """
         )

@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_title }} · {{ app_subtitle }}</title>
+  <link rel="stylesheet" href="/static/styles.css?v={{ version }}" />
+</head>
+<body data-default-demo="{{ '1' if default_demo else '0' }}">
+  <!-- 顶部临床诊断红带 -->
+  <div class="clinical-ribbon" aria-hidden="true"></div>
+
+  <!-- 演示模式醒目隔离提示横幅 -->
+  <div id="demo-banner" class="demo-banner hidden" role="status">
+    <div class="container demo-banner-inner">
+      <div class="demo-banner-text">
+        <span class="badge-pill badge-amber">演示体验模式</span>
+        <span>当前正在使用独立隔离的示例档案，不会影响或污染你的真实个人台账。</span>
+      </div>
+      <div class="demo-banner-actions">
+        <button class="btn btn-sm btn-ghost-light" id="btn-reset-demo" type="button">重置演示数据</button>
+        <button class="btn btn-sm btn-solid-dark" id="btn-exit-demo" type="button">返回真实台账</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 页头档案栏 -->
+  <header class="masthead">
+    <div class="container masthead-inner">
+      <div class="brand-block">
+        <div class="brand-eyebrow mono">PENCILCASE AUDIT CENTER · LOCAL DIAGNOSTIC DOSSIER</div>
+        <div class="brand-title-row">
+          <h1 class="brand-title">{{ app_title }}</h1>
+          <span class="archive-chip mono" id="header-archive-id">PA-LOCAL-READY</span>
+        </div>
+        <p class="brand-tagline">{{ app_tagline }}</p>
+      </div>
+
+      <div class="header-controls">
+        <div class="control-group">
+          <span class="control-label">毒舌档位</span>
+          <div class="segmented-control" id="roast-switcher" role="group" aria-label="毒舌程度切换">
+            <button type="button" class="seg-btn" data-roast="gentle">温柔</button>
+            <button type="button" class="seg-btn active" data-roast="normal">正常</button>
+            <button type="button" class="seg-btn" data-roast="hell">地狱</button>
+          </div>
+        </div>
+        <div class="header-btn-row">
+          <button type="button" class="btn btn-outline" id="btn-toggle-demo">进入演示体验</button>
+          <button type="button" class="btn btn-outline" id="btn-open-settings" title="汇率、等价物与分类设置">⚙ 参数设置</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 五大核心功能导航 -->
+    <nav class="main-nav" aria-label="主导航">
+      <div class="container nav-inner">
+        <button type="button" class="nav-tab active" data-tab="overview">
+          <span class="nav-num mono">01</span><span>体检中心</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="scanner">
+          <span class="nav-num mono">02</span><span>本机体检</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="ledger">
+          <span class="nav-num mono">03</span><span>文具台账</span>
+          <span class="nav-badge mono" id="nav-tool-count">0</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="report">
+          <span class="nav-num mono">04</span><span>诊断报告</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="simulator">
+          <span class="nav-num mono">05</span><span>省钱模拟</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container main-content">
+    <!-- ==================== VIEW 1: 体检中心 ==================== -->
+    <section id="view-overview" class="view-section active" aria-label="体检中心">
+      <!-- 首次使用空状态引导 -->
+      <div id="overview-onboarding" class="dossier-card onboarding-card hidden">
+        <div class="card-header-bar">
+          <span class="mono">FIRST-TIME INTAKE · 首次建档引导</span>
+          <span class="tag-chip tag-green">100% 本地离线运行</span>
+        </div>
+        <div class="onboarding-body">
+          <h2>欢迎来到差生文具检测中心</h2>
+          <p class="muted">
+            用最严肃的医学体检报告，诊断最不严肃的装备焦虑。你的真实账单仅保存在本地 SQLite 数据库中，绝不上传云端。
+          </p>
+          <div class="onboarding-grid">
+            <div class="step-box">
+              <div class="step-no mono">STEP 01</div>
+              <h3>自动体检本机工具</h3>
+              <p>只读扫描常见 IDE、AI 编程助手、知识管理软件与扩展数量，快速盘点装机现状。</p>
+              <button type="button" class="btn btn-primary" data-jump="scanner">立即开始本机体检</button>
+            </div>
+            <div class="step-box">
+              <div class="step-no mono">STEP 02</div>
+              <h3>批量勾选常用订阅</h3>
+              <p>内置 ChatGPT、Claude、Cursor、JetBrains、机械键盘等 30+ 常见装备模板。</p>
+              <button type="button" class="btn btn-outline" id="btn-onboard-presets">批量导入常见装备</button>
+            </div>
+            <div class="step-box">
+              <div class="step-no mono">STEP 03</div>
+              <h3>先看一份社死样本</h3>
+              <p>开启隔离的演示体验模式，零成本预览完整诊断报告、处刑榜与小票导出。</p>
+              <button type="button" class="btn btn-outline" id="btn-onboard-demo">体验示例诊断报告</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 已有数据时的核心总览 -->
+      <div id="overview-dashboard">
+        <div class="overview-hero dossier-card">
+          <div class="overview-hero-left">
+            <div class="eyebrow mono">CLINICAL SUMMARY · 最新综合体检摘要</div>
+            <div class="hero-score-row">
+              <div class="hero-score mono" id="ov-score">--</div>
+              <div class="hero-score-meta">
+                <div class="hero-rank" id="ov-rank">等待体检</div>
+                <div class="hero-cred muted" id="ov-cred">请登记工具或开始本机体检</div>
+              </div>
+              <div class="rubber-stamp" id="ov-stamp">待诊断</div>
+            </div>
+            <blockquote class="verdict-quote" id="ov-headline">
+              正在准备档案摘要……
+            </blockquote>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-primary" data-jump="scanner">🔍 开始本机体检</button>
+              <button type="button" class="btn btn-solid-dark" data-jump="report">📋 查看完整诊断报告</button>
+              <button type="button" class="btn btn-outline" id="btn-ov-add-tool">+ 快速添加工具</button>
+              <button type="button" class="btn btn-outline" id="btn-ov-presets">⚡ 批量预设</button>
+            </div>
+          </div>
+
+          <div class="overview-hero-right">
+            <div class="mini-kpi-grid">
+              <div class="kpi-tile">
+                <div class="kpi-label">月均持续订阅</div>
+                <div class="kpi-val mono" id="ov-monthly">¥0.00</div>
+                <div class="kpi-sub muted" id="ov-paid-count">0 项持续付费</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-label">年化持续订阅</div>
+                <div class="kpi-val mono" id="ov-annual">¥0.00</div>
+                <div class="kpi-sub muted" id="ov-idle-count">0 件闲置吃灰</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-label">一次性硬件沉没</div>
+                <div class="kpi-val mono" id="ov-sunk">¥0.00</div>
+                <div class="kpi-sub muted">已购硬件不计入退订节省</div>
+              </div>
+              <div class="kpi-tile kpi-tile-green">
+                <div class="kpi-label">预计年度可节省</div>
+                <div class="kpi-val mono text-green" id="ov-saveable">¥0.00</div>
+                <div class="kpi-sub muted" id="ov-eq-hint">点击省钱模拟精算</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <!-- 折腾 vs 干活时间仪表 -->
+          <div class="dossier-card">
+            <div class="card-header-bar">
+              <span>折腾配置 vs 真正干活</span>
+              <span class="mono" id="ov-cfg-pct">--</span>
+            </div>
+            <div class="card-body">
+              <div class="ratio-bar-track" aria-label="配置与工作时间比例条">
+                <div class="ratio-bar-config" id="ov-cfg-bar" style="width: 0%"></div>
+                <div class="ratio-bar-work" id="ov-work-bar" style="width: 0%"></div>
+              </div>
+              <div class="ratio-legend mono">
+                <span><i class="dot dot-red"></i>折腾配置：<strong id="ov-cfg-hours">0h</strong></span>
+                <span><i class="dot dot-green"></i>真正干活：<strong id="ov-work-hours">0h</strong></span>
+              </div>
+              <p class="ratio-roast" id="ov-cfg-roast"></p>
+            </div>
+          </div>
+
+          <!-- 近期续费预警 -->
+          <div class="dossier-card">
+            <div class="card-header-bar">
+              <span>即将续费预警（45天内）</span>
+              <a href="/api/export/renewals.ics" id="link-export-ics" class="inline-link mono">导出 .ics 日历</a>
+            </div>
+            <div class="card-body" id="ov-renewals-list">
+              <p class="muted">暂无近期即将续费的订阅。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 重点处刑预览 -->
+        <div class="dossier-card">
+          <div class="card-header-bar">
+            <span>重点劝退处方速览</span>
+            <button type="button" class="inline-link" data-jump="report">查看全部处刑榜 →</button>
+          </div>
+          <div class="card-body">
+            <div id="ov-top-prescriptions" class="rx-preview-grid"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: 本机体检 ==================== -->
+    <section id="view-scanner" class="view-section" aria-label="本机体检">
+      <div class="dossier-card privacy-pledge">
+        <div class="pledge-title">🛡 只读本机检测 · 隐私与安全红线</div>
+        <div class="pledge-items">
+          <span>✓ 仅检查已知安装目录、系统应用元数据与 PATH 命令</span>
+          <span>✓ 绝不读取密码、API Key、Token、浏览器凭据或笔记正文</span>
+          <span>✓ 不进行全盘递归扫描，无需管理员权限，所有结果仅存本地</span>
+          <span>✓ 安装痕迹 ≠ 已付费订阅，是否录入台账完全由你勾选决定</span>
+        </div>
+      </div>
+
+      <div class="two-col-grid scanner-layout">
+        <!-- 左侧：实时终端体检 -->
+        <div class="dossier-card">
+          <div class="card-header-bar">
+            <span>01 / 本机文具自动体检</span>
+            <span class="mono" id="scan-platform-badge">READY</span>
+          </div>
+          <div class="card-body">
+            <div class="scan-control-row">
+              <button type="button" class="btn btn-primary" id="btn-run-scan">▶ 启动实时本机体检</button>
+              <span class="muted mono" id="scan-last-time">尚未运行</span>
+            </div>
+
+            <!-- 复古临床终端面板 -->
+            <div class="terminal-panel mono" id="scan-terminal" aria-live="polite">
+              <div class="term-line term-dim">$ pencilcase-audit --scan --readonly</div>
+              <div class="term-line">准备就绪。点击「启动实时本机体检」检查您的赛博文具盒……</div>
+            </div>
+
+            <!-- 扫描进度条 -->
+            <div class="scan-progress-wrap hidden" id="scan-progress-wrap">
+              <div class="scan-progress-track">
+                <div class="scan-progress-fill" id="scan-progress-fill" style="width: 0%"></div>
+              </div>
+              <div class="scan-progress-text mono" id="scan-progress-text">0%</div>
+            </div>
+
+            <!-- 扩展插件摘要 -->
+            <div id="scan-extensions-box" class="ext-summary-wrap hidden"></div>
+          </div>
+        </div>
+
+        <!-- 右侧：Git 活跃度检测（可选） -->
+        <div class="dossier-card">
+          <div class="card-header-bar">
+            <span>02 / 本地 Git 活跃度检测（可选）</span>
+            <span class="tag-chip">严格只读</span>
+          </div>
+          <div class="card-body">
+            <p class="muted small-text">
+              输入你希望统计的一个或多个本地 Git 仓库路径（每行一个）。仅执行只读 <code>git log --format=%aI</code> 读取提交时间戳，不读取任何源码或提交正文。
+            </p>
+            <div class="form-row">
+              <label for="git-paths-input">本地仓库目录（每行一个路径）</label>
+              <textarea id="git-paths-input" rows="4" class="input mono" placeholder="例如：&#10;C:\Users\Alex\dev\my-project&#10;D:\workspace\side-project"></textarea>
+            </div>
+            <div class="git-toolbar">
+              <div class="segmented-control" id="git-window-switcher">
+                <button type="button" class="seg-btn" data-days="7">近 7 天</button>
+                <button type="button" class="seg-btn active" data-days="30">近 30 天</button>
+                <button type="button" class="seg-btn" data-days="90">近 90 天</button>
+              </div>
+              <div class="git-btn-row">
+                <button type="button" class="btn btn-solid-dark" id="btn-run-git">分析活跃度</button>
+                <button type="button" class="btn btn-outline" id="btn-skip-git">跳过 / 清除</button>
+              </div>
+            </div>
+            <div id="git-result-box" class="git-result-box">
+              <div class="muted small-text">尚未执行 Git 活跃度检测。跳过本项不会将您判定为零产出，评分引擎会自动重分配权重。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 检测结果明细表与导入台账 -->
+      <div class="dossier-card" id="scan-results-card">
+        <div class="card-header-bar">
+          <span>检测结果明细</span>
+          <div class="scan-result-actions">
+            <div class="filter-pills" id="scan-status-filters">
+              <button type="button" class="pill active" data-scan-filter="detected">已检测到</button>
+              <button type="button" class="pill" data-scan-filter="all">全部项目</button>
+              <button type="button" class="pill" data-scan-filter="not_detected">未检测到</button>
+              <button type="button" class="pill" data-scan-filter="unsupported">暂不支持</button>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-import-scanned" disabled>
+              将选中项加入个人台账 (<span id="scan-selected-count">0</span>)
+            </button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="scan-items-list" class="scan-grid">
+            <p class="muted">请先点击上方「启动实时本机体检」。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: 文具台账 ==================== -->
+    <section id="view-ledger" class="view-section" aria-label="文具台账">
+      <div class="dossier-card">
+        <div class="card-header-bar">
+          <span>订阅与硬件消费台账</span>
+          <div class="ledger-head-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-add-tool">+ 新增工具</button>
+            <button type="button" class="btn btn-sm btn-solid-dark" id="btn-open-presets">⚡ 批量预设添加</button>
+            <button type="button" class="btn btn-sm btn-outline" id="btn-export-json">↓ 导出 JSON</button>
+            <label class="btn btn-sm btn-outline file-label">
+              ↑ 导入 JSON
+              <input type="file" id="input-import-json" accept="application/json" hidden />
+            </label>
+            <button type="button" class="btn btn-sm btn-danger-outline" id="btn-clear-ledger">清空台账</button>
+          </div>
+        </div>
+
+        <div class="card-body">
+          <!-- 筛选与排序工具栏 -->
+          <div class="ledger-toolbar">
+            <input type="search" id="ledger-search" class="input" placeholder="搜索名称、标签、备注或套餐组…" />
+            <select id="ledger-cat-filter" class="input">
+              <option value="all">全部分类</option>
+            </select>
+            <select id="ledger-status-filter" class="input">
+              <option value="all">全部状态</option>
+              <option value="active">使用中</option>
+              <option value="idle">闲置吃灰</option>
+              <option value="cancelled">已退订</option>
+            </select>
+            <select id="ledger-sort" class="input">
+              <option value="recent">默认（最近添加）</option>
+              <option value="cost_desc">月均费用：高 → 低</option>
+              <option value="cpu_desc">单次成本：高 → 低</option>
+              <option value="uses_asc">使用频率：低 → 高</option>
+              <option value="renewal_asc">下次续费：近 → 远</option>
+            </select>
+          </div>
+
+          <!-- 实时台账汇总条 -->
+          <div class="ledger-summary-strip mono" id="ledger-summary-strip">
+            <span>在册 <strong id="ls-active">0</strong> 件</span>
+            <span>闲置 <strong id="ls-idle">0</strong> 件</span>
+            <span>月均持续订阅 <strong id="ls-monthly">¥0.00</strong></span>
+            <span>年化持续订阅 <strong id="ls-annual">¥0.00</strong></span>
+            <span>硬件累计沉没 <strong id="ls-sunk">¥0.00</strong></span>
+          </div>
+
+          <!-- 台账列表 -->
+          <div class="table-wrap">
+            <table class="clinical-table" id="ledger-table">
+              <thead>
+                <tr>
+                  <th>工具名称 / 标签</th>
+                  <th>分类与计费</th>
+                  <th class="num-col">折算月均 / 原价</th>
+                  <th class="num-col">每周使用 / 单次成本</th>
+                  <th>折腾占比</th>
+                  <th>状态</th>
+                  <th class="act-col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="ledger-tbody"></tbody>
+            </table>
+          </div>
+          <div id="ledger-empty" class="empty-block hidden">
+            <p>当前筛选条件下没有记录。</p>
+            <button type="button" class="btn btn-primary" id="btn-empty-presets">从 30+ 常见预设快速添加</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: 诊断报告 ==================== -->
+    <section id="view-report" class="view-section" aria-label="诊断报告">
+      <!-- 报告核心封面 -->
+      <div class="dossier-card report-cover">
+        <div class="card-header-bar">
+          <span class="mono" id="rep-archive-line">ARCHIVE · --</span>
+          <div class="rep-head-actions">
+            <button type="button" class="btn btn-sm btn-outline" id="btn-save-snapshot">📌 保存体检快照</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-jump-export">⬇ 导出分享小票 / 报告</button>
+          </div>
+        </div>
+        <div class="report-cover-body">
+          <div class="report-score-panel">
+            <div class="eyebrow mono">PENCILCASE AUDIT INDEX · 差生文具指数</div>
+            <div class="giant-score-wrap">
+              <span class="giant-score mono" id="rep-score">0</span>
+              <span class="giant-den mono">/ 100</span>
+            </div>
+            <div class="rep-rank-title" id="rep-rank">【--】</div>
+            <div class="segment-gauge" id="rep-gauge" aria-label="指数刻度条"></div>
+            <div class="cred-pill" id="rep-credibility"></div>
+            <div class="rubber-stamp stamp-lg" id="rep-stamp">诊断中</div>
+          </div>
+
+          <div class="report-verdict-panel">
+            <div class="verdict-box">
+              <div class="verdict-label">主治医师核心诊断意见</div>
+              <p class="verdict-text" id="rep-headline"></p>
+            </div>
+            <div class="report-money-grid">
+              <div class="money-cell">
+                <span>当前月均持续订阅</span>
+                <strong class="mono" id="rep-monthly">¥0.00</strong>
+              </div>
+              <div class="money-cell">
+                <span>当前年化持续订阅</span>
+                <strong class="mono" id="rep-annual">¥0.00</strong>
+              </div>
+              <div class="money-cell">
+                <span>一次性硬件沉没成本</span>
+                <strong class="mono" id="rep-sunk">¥0.00</strong>
+              </div>
+              <div class="money-cell money-cell-save">
+                <span>预计年度可节省现金</span>
+                <strong class="mono text-green" id="rep-saveable">¥0.00</strong>
+              </div>
+            </div>
+            <div class="native-currency-note mono" id="rep-native-currencies"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 五维透明拆解 + 分类消费占比 -->
+      <div class="two-col-grid">
+        <div class="dossier-card">
+          <div class="card-header-bar">
+            <span>五维评分明细与计算依据</span>
+            <span class="mono">透明可解释</span>
+          </div>
+          <div class="card-body" id="rep-dimensions"></div>
+        </div>
+
+        <div class="dossier-card">
+          <div class="card-header-bar">
+            <span>消费结构与效率诊断</span>
+            <span class="mono">分类占比</span>
+          </div>
+          <div class="card-body">
+            <div id="rep-category-bars"></div>
+            <div class="sub-divider"></div>
+            <div class="mini-diag-box">
+              <div class="mini-diag-title">配置折腾占比诊断</div>
+              <p id="rep-config-diag" class="small-text"></p>
+            </div>
+            <div class="mini-diag-box">
+              <div class="mini-diag-title">Git 活跃度与装备对比</div>
+              <p id="rep-git-diag" class="small-text"></p>
+              <div class="muted xs-text">提示：Git 提交次数仅作为趣味性活跃指标，无法全面衡量真实工作产出。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 功能重叠警报 -->
+      <div class="dossier-card">
+        <div class="card-header-bar">
+          <span>功能重叠度检测与保留优先级</span>
+          <span class="mono" id="rep-overlap-badge">0 组重叠</span>
+        </div>
+        <div class="card-body" id="rep-overlaps"></div>
+      </div>
+
+      <!-- 劝退处刑榜 -->
+      <div class="dossier-card">
+        <div class="card-header-bar">
+          <span>劝退处刑榜（工具逐项诊断）</span>
+          <div class="filter-pills" id="rx-filter-pills">
+            <button type="button" class="pill active" data-rx="all">全部</button>
+            <button type="button" class="pill" data-rx="cancel_now">🔴 立刻退订</button>
+            <button type="button" class="pill" data-rx="merge">🔵 合并替代</button>
+            <button type="button" class="pill" data-rx="downgrade">🟠 降档白嫖</button>
+            <button type="button" class="pill" data-rx="resell">⚪ 考虑出二手</button>
+            <button type="button" class="pill" data-rx="observe">🟡 观察一个月</button>
+            <button type="button" class="pill" data-rx="keep">🟢 留作主力</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="rep-prescriptions" class="rx-list"></div>
+          <p class="muted xs-text" style="margin-top: 12px;">
+            声明：退订、降档与出售仅为消费建议，本工具不会访问你的任何支付账户或自动执行退订操作。
+          </p>
+        </div>
+      </div>
+
+      <!-- 隐藏成就 + 历次体检趋势 -->
+      <div class="two-col-grid">
+        <div class="dossier-card">
+          <div class="card-header-bar">
+            <span>隐藏临床成就墙</span>
+            <span class="mono" id="rep-ach-count">0 / 10</span>
+          </div>
+          <div class="card-body">
+            <div id="rep-achievements" class="ach-grid"></div>
+          </div>
+        </div>
+
+        <div class="dossier-card">
+          <div class="card-header-bar">
+            <span>历次体检趋势与止损记录</span>
+            <span class="mono" id="rep-cancelled-saved">已退订止损 ¥0.00/年</span>
+          </div>
+          <div class="card-body">
+            <div id="rep-history-chart"></div>
+            <div id="rep-history-table"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 可分享诊断报告导出工作台 -->
+      <div class="dossier-card export-studio" id="export-studio">
+        <div class="card-header-bar">
+          <span>可分享诊断报告导出工作台</span>
+          <span class="tag-chip tag-green">默认隐私脱敏</span>
+        </div>
+        <div class="card-body export-grid">
+          <div class="export-controls">
+            <h3>1. 选择报告形态</h3>
+            <div class="radio-card-group">
+              <label class="radio-card">
+                <input type="radio" name="export-variant" value="receipt" checked />
+                <div>
+                  <strong>社死分享小票</strong>
+                  <span class="muted xs-text">热敏小票风，突出分数、段位、账单与毒舌评论，适合朋友圈 / 小红书传播</span>
+                </div>
+              </label>
+              <label class="radio-card">
+                <input type="radio" name="export-variant" value="full" />
+                <div>
+                  <strong>完整临床体检报告</strong>
+                  <span class="muted xs-text">包含五维拆解、功能重叠、处刑榜与成就墙的完整长图/档案</span>
+                </div>
+              </label>
+            </div>
+
+            <h3>2. 隐私脱敏选项</h3>
+            <div class="checkbox-stack">
+              <label class="check-row">
+                <input type="checkbox" id="exp-anonymize" checked />
+                <span>匿名显示（隐藏昵称、系统用户名、本地路径、仓库名与私人备注）</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="exp-tool-names" checked />
+                <span>展示具体工具名称（取消勾选将替换为「某 AI 订阅 #01」）</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="exp-prices" checked />
+                <span>展示单项消费明细（取消勾选将单项金额脱敏为 ¥***）</span>
+              </label>
+            </div>
+
+            <h3>3. 一键导出保存到本地</h3>
+            <div class="export-btn-group">
+              <button type="button" class="btn btn-primary" data-export-fmt="png">🖼 导出高清 PNG 长图</button>
+              <button type="button" class="btn btn-solid-dark" data-export-fmt="svg">📐 导出 SVG 矢量图</button>
+              <button type="button" class="btn btn-outline" data-export-fmt="html">📄 导出离线 HTML / PDF</button>
+            </div>
+          </div>
+
+          <!-- 右侧实时热敏小票预览 -->
+          <div class="receipt-preview-stage">
+            <div class="thermal-receipt" id="live-receipt-preview"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 5: 省钱模拟 ==================== -->
+    <section id="view-simulator" class="view-section" aria-label="省钱模拟器">
+      <div class="sim-layout">
+        <div class="dossier-card">
+          <div class="card-header-bar">
+            <span>勾选准备退订或降档的订阅项目</span>
+            <div class="sim-head-btns">
+              <button type="button" class="btn btn-sm btn-primary" id="btn-sim-apply-recs">一键采纳劝退建议</button>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-sim-reset">重置全部</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <h3 class="sim-sub-title">持续付费订阅（可真实减少未来现金流支出）</h3>
+            <div id="sim-sub-list" class="sim-list"></div>
+
+            <div class="sub-divider"></div>
+            <h3 class="sim-sub-title">一次性购入硬件（沉没成本，标记“出二手”仅优化冗余评分，不计入月度退订节省）</h3>
+            <div id="sim-hw-list" class="sim-list"></div>
+          </div>
+        </div>
+
+        <!-- 右侧实时测算小票 -->
+        <aside class="dossier-card sim-receipt-card">
+          <div class="card-header-bar">
+            <span>省钱模拟精算单</span>
+            <span class="mono">REAL-TIME</span>
+          </div>
+          <div class="card-body">
+            <div class="sim-hero-box">
+              <div class="muted small-text">如果采纳上述调整，您预计每年可节省</div>
+              <div class="sim-big-num mono text-green" id="sim-annual-save">¥0.00</div>
+              <div class="sim-sub-nums mono">
+                <span>每月省 <strong id="sim-monthly-save">¥0.00</strong></span>
+                <span>三年省 <strong id="sim-3yr-save">¥0.00</strong></span>
+              </div>
+            </div>
+
+            <div class="sim-compare-grid">
+              <div class="sim-cmp-item">
+                <span class="muted xs-text">月均持续订阅</span>
+                <div class="mono"><span id="sim-m-before">¥0</span> → <strong id="sim-m-after" class="text-green">¥0</strong></div>
+              </div>
+              <div class="sim-cmp-item">
+                <span class="muted xs-text">差生文具指数</span>
+                <div class="mono"><span id="sim-s-before">0</span> → <strong id="sim-s-after" class="text-green">0</strong> <span id="sim-s-delta"></span></div>
+              </div>
+              <div class="sim-cmp-item">
+                <span class="muted xs-text">段位变化</span>
+                <div><span id="sim-r-before">--</span> → <strong id="sim-r-after">--</strong></div>
+              </div>
+              <div class="sim-cmp-item">
+                <span class="muted xs-text">功能重叠组</span>
+                <div class="mono"><span id="sim-o-before">0</span> → <strong id="sim-o-after">0</strong></div>
+              </div>
+            </div>
+
+            <div id="sim-hw-note" class="hw-sunk-note hidden"></div>
+
+            <div class="sub-divider"></div>
+            <div class="sim-eq-title">相当于：</div>
+            <div id="sim-equivalents" class="eq-grid"></div>
+            <p id="sim-closing" class="muted small-text" style="margin-top: 12px;"></p>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner mono">
+      <span>差生文具检测仪 Pencilcase Audit v{{ version }}</span>
+      <span>100% 本地运行 · 数据保存在本机 SQLite · 仅监听 127.0.0.1</span>
+    </div>
+  </footer>
+
+  <!-- ==================== MODAL: 新增 / 编辑工具 ==================== -->
+  <div id="modal-tool" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-tool-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modal-tool-title">新增文具 / 订阅记录</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-tool" aria-label="关闭">×</button>
+      </div>
+      <form id="form-tool" class="modal-body">
+        <input type="hidden" id="tf-id" />
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="tf-name">工具 / 硬件名称 *</label>
+            <input type="text" id="tf-name" class="input" required placeholder="例如：Cursor Pro / 机械键盘" />
+          </div>
+          <div class="form-row">
+            <label for="tf-category">分类</label>
+            <select id="tf-category" class="input"></select>
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-row">
+            <label for="tf-cycle">计费方式</label>
+            <select id="tf-cycle" class="input">
+              <option value="monthly">月付</option>
+              <option value="yearly">年付</option>
+              <option value="one_time">一次性买断</option>
+              <option value="free">免费</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="tf-amount">实际支付金额（未知可留空）</label>
+            <input type="number" id="tf-amount" class="input mono" step="0.01" min="0" placeholder="例如 20 或留空" />
+          </div>
+          <div class="form-row">
+            <label for="tf-currency">币种</label>
+            <select id="tf-currency" class="input mono">
+              <option value="CNY">CNY (¥)</option>
+              <option value="USD">USD ($)</option>
+              <option value="EUR">EUR (€)</option>
+              <option value="HKD">HKD (HK$)</option>
+              <option value="GBP">GBP (£)</option>
+              <option value="JPY">JPY (JP¥)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-row">
+            <label for="tf-weekly">每周实际使用次数</label>
+            <input type="number" id="tf-weekly" class="input mono" step="0.1" min="0" max="500" value="2" />
+          </div>
+          <div class="form-row">
+            <label for="tf-status">当前使用状态</label>
+            <select id="tf-status" class="input">
+              <option value="active">使用中</option>
+              <option value="idle">闲置吃灰</option>
+              <option value="cancelled">已退订</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="tf-lifespan">预计使用寿命（月，买断摊销用）</label>
+            <input type="number" id="tf-lifespan" class="input mono" min="1" max="240" value="36" />
+          </div>
+        </div>
+
+        <!-- 折腾配置 vs 真正干活 直观比例滑块组件 -->
+        <div class="ratio-editor-box">
+          <div class="ratio-editor-head">
+            <label for="tf-ratio-slider">折腾配置 vs 真正干活 比例滑块</label>
+            <span class="mono" id="tf-ratio-label">折腾 30% · 干活 70%</span>
+          </div>
+          <div class="ratio-ascii mono" id="tf-ratio-ascii">折腾配置 ██████░░░░░░░░░░░░░░ 30%</div>
+          <input type="range" id="tf-ratio-slider" min="0" max="100" step="5" value="30" class="range-input" />
+          <div class="form-grid-2" style="margin-top: 8px;">
+            <div class="form-row">
+              <label for="tf-config-h">配置折腾时间（小时）</label>
+              <input type="number" id="tf-config-h" class="input mono" step="0.1" min="0" value="1.5" />
+            </div>
+            <div class="form-row">
+              <label for="tf-work-h">实际工作时间（小时）</label>
+              <input type="number" id="tf-work-h" class="input mono" step="0.1" min="0" value="3.5" />
+            </div>
+          </div>
+          <div class="ratio-live-hint" id="tf-ratio-hint"></div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="tf-tags">功能标签（逗号分隔，用于重叠检测）</label>
+            <input type="text" id="tf-tags" class="input mono" placeholder="例如：ai_coding, code_completion" />
+          </div>
+          <div class="form-row">
+            <label for="tf-bundle">所属套餐组（选填，避免同一套餐重复计费）</label>
+            <input type="text" id="tf-bundle" class="input" placeholder="例如：Claude套餐 / Apple One" />
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="tf-purchase-date">购买日期（选填）</label>
+            <input type="date" id="tf-purchase-date" class="input mono" />
+          </div>
+          <div class="form-row">
+            <label for="tf-renewal-date">下次续费日期（选填，用于续费提醒）</label>
+            <input type="date" id="tf-renewal-date" class="input mono" />
+          </div>
+        </div>
+
+        <div class="check-inline-group">
+          <label class="check-row"><input type="checkbox" id="tf-auto-renew" /><span>已开启自动续费</span></label>
+          <label class="check-row"><input type="checkbox" id="tf-essential" /><span>工作必需品（降低惩罚权重）</span></label>
+          <label class="check-row"><input type="checkbox" id="tf-irreplaceable" /><span>具有不可替代用途（豁免功能重叠）</span></label>
+        </div>
+
+        <div class="form-row">
+          <label for="tf-notes">备注（默认在分享报告中隐藏）</label>
+          <input type="text" id="tf-notes" class="input" placeholder="例如：当时冲动消费的理由…" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="modal-tool">取消</button>
+          <button type="submit" class="btn btn-primary">保存记录</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: 批量预设添加 ==================== -->
+  <div id="modal-presets" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-presets-title">
+    <div class="modal-sheet modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-presets-title">批量添加常见文具预设</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-presets" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small-text">预设金额仅为参考值，加入台账后可随时修改为你的真实账单或留空。</p>
+        <div id="presets-container" class="presets-sections"></div>
+      </div>
+      <div class="modal-footer">
+        <span class="muted mono" id="presets-selected-info">已选 0 项</span>
+        <div>
+          <button type="button" class="btn btn-outline" data-close-modal="modal-presets">取消</button>
+          <button type="button" class="btn btn-primary" id="btn-confirm-presets">批量加入台账</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: 参数与汇率设置 ==================== -->
+  <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modal-settings-title">系统参数、汇率与等价物设置</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-settings" aria-label="关闭">×</button>
+      </div>
+      <form id="form-settings" class="modal-body">
+        <div class="form-row">
+          <label for="st-alias">受检者称呼（取消匿名时展示）</label>
+          <input type="text" id="st-alias" class="input" placeholder="匿名装备爱好者" />
+        </div>
+
+        <h3 class="settings-sec-title">币种参考汇率（对人民币 CNY）</h3>
+        <div id="st-rates-grid" class="form-grid-3"></div>
+
+        <h3 class="settings-sec-title">趣味省钱等价物参考单价（CNY）</h3>
+        <div id="st-eq-grid" class="form-grid-2"></div>
+
+        <h3 class="settings-sec-title">新增自定义工具分类</h3>
+        <div class="form-grid-2">
+          <input type="text" id="st-new-cat-key" class="input mono" placeholder="分类英文标识（如 audio_gear）" />
+          <input type="text" id="st-new-cat-label" class="input" placeholder="分类中文名称（如 桌面音频）" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="modal-settings">取消</button>
+          <button type="submit" class="btn btn-primary">保存设置</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: 二次确认清空 ==================== -->
+  <div id="modal-clear" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-clear-title">
+    <div class="modal-sheet modal-sm">
+      <div class="modal-header">
+        <h2 id="modal-clear-title">二次确认：清空当前台账</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-clear" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p>该操作将永久删除当前台账中的所有订阅与硬件记录（建议先点击「导出 JSON」备份）。</p>
+        <label class="check-row" style="margin-top: 10px;">
+          <input type="checkbox" id="clear-confirm-check" />
+          <span>我已确认备份，坚持清空全部记录</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="modal-clear">取消</button>
+        <button type="button" class="btn btn-danger" id="btn-confirm-clear" disabled>确认清空</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示容器 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/static/app.js?v={{ version }}"></script>
+</body>
+</html>
