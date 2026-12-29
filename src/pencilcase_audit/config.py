@@ -185,14 +185,21 @@ def get_rank_tier(score: int) -> RankTier:
 
 
 def get_data_dir() -> Path:
-    """获取本地用户数据目录，默认 ~/.pencilcase-audit，避免混入 Git 仓库。"""
+    """获取本地用户数据目录，默认 ~/.pencilcase-audit；若不可写则安全降级至 ./data/local。"""
     custom_dir = os.environ.get("PENCILCASE_AUDIT_DATA_DIR")
     if custom_dir:
         path = Path(custom_dir).expanduser().resolve()
-    else:
-        path = Path.home() / ".pencilcase-audit"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    preferred = Path.home() / ".pencilcase-audit"
+    try:
+        preferred.mkdir(parents=True, exist_ok=True)
+        return preferred
+    except OSError:
+        fallback = Path.cwd() / "data" / "local"
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
 
 
 def get_db_path(demo: bool = False) -> Path:

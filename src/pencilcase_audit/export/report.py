@@ -148,28 +148,73 @@ def _load_font(size: int, bold: bool = False, mono: bool = False) -> ImageFont.F
     return ImageFont.load_default()
 
 
+def _is_mono_safe(text: str) -> bool:
+    """仅当文本全部为 ASCII 或常见货币/标点符号时才使用纯等宽英文字体，杜绝中文方块乱码。"""
+    for ch in text:
+        if ord(ch) > 127 and ch not in "¥€£·—–/":
+            return False
+    return True
+
+
+def _pick_value_font(
+    text: str,
+    mono_font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    cjk_font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    return mono_font if _is_mono_safe(text) else cjk_font
+
+
+def _wrap_segments(
+    draw: ImageDraw.ImageDraw,
+    segments: Sequence[str],
+    sep: str,
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    max_width: int,
+) -> List[str]:
+    """按短语单元换行（避免把「179 本技术书籍」拆成两行）。"""
+    lines: List[str] = []
+    current = ""
+    for seg in segments:
+        trial = seg if not current else f"{current}{sep}{seg}"
+        if draw.textlength(trial, font=font) <= max_width or not current:
+            current = trial
+        else:
+            lines.append(current)
+            current = seg
+    if current:
+        lines.append(current)
+    return lines
+
+
+_TOKEN_RE = re.compile(r"[¥$€£]?[A-Za-z0-9][A-Za-z0-9.,:%/_+-]*|.")
+_NO_LINE_START = set("，。！？、；：）》】”’,.!?;:)]}")
+
+
 def _wrap_text(
     draw: ImageDraw.ImageDraw,
     text: str,
     font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
     max_width: int,
 ) -> List[str]:
-    """按像素宽度精准折行（兼容中文无空格长句与中英混排，杜绝溢出）。"""
+    """按像素宽度精准折行：保持金额/英文单词完整、禁止中文标点出现在行首。"""
     lines: List[str] = []
     for paragraph in (text or "").splitlines() or [""]:
         if not paragraph:
             lines.append("")
             continue
+        tokens = _TOKEN_RE.findall(paragraph)
         current = ""
-        for ch in paragraph:
-            trial = current + ch
+        for tok in tokens:
+            trial = current + tok
             if draw.textlength(trial, font=font) <= max_width or not current:
                 current = trial
+            elif tok in _NO_LINE_START and draw.textlength(trial, font=font) <= max_width + 20:
+                current = trial
             else:
-                lines.append(current)
-                current = ch
+                lines.append(current.rstrip())
+                current = tok.lstrip()
         if current:
-            lines.append(current)
+            lines.append(current.rstrip())
     return lines
 
 
@@ -381,9 +426,10 @@ def render_report_png(report: AuditReport, options: Optional[ExportOptions] = No
     ]
     for k, v in meta_rows:
         draw.text((inner_x1, y), k, fill=muted, font=f_small)
-        vw = draw.textlength(v, font=f_mono_sm)
-        draw.text((inner_x2 - vw, y + 1), v, fill=ink, font=f_mono_sm)
-        y += 27
+        vf = _pick_value_font(v, f_mono_sm, f_small)
+        vw = draw.textlength(v, font=vf)
+        draw.text((inner_x2 - vw, y + 1), v, fill=ink, font=vf)
+        y += 28
     y += 10
     _draw_dashed_line(draw, inner_x1, y, inner_x2)
     y += 22
@@ -439,14 +485,15 @@ def render_report_png(report: AuditReport, options: Optional[ExportOptions] = No
     ]
     for label, val in kpi_rows:
         draw.text((inner_x1, y), label, fill=ink, font=f_body)
-        vw = draw.textlength(val, font=f_mono)
+        vf = _pick_value_font(val, f_mono, f_body_bold)
+        vw = draw.textlength(val, font=vf)
         # 点状引导线
         lw = draw.textlength(label, font=f_body)
         dot_x1 = int(inner_x1 + lw + 12)
         dot_x2 = int(inner_x2 - vw - 12)
         if dot_x2 > dot_x1 + 10:
             _draw_dashed_line(draw, dot_x1, y + 15, dot_x2, color=(205, 198, 186), dash=3, gap=5, width=1)
-        draw.text((inner_x2 - vw, y + 1), val, fill=ink, font=f_mono)
+        draw.text((inner_x2 - vw, y + 1), val, fill=ink, font=vf)
         y += 33
 
     y += 12
@@ -483,8 +530,9 @@ def render_report_png(report: AuditReport, options: Optional[ExportOptions] = No
             label_str = f"{d.label}（权重 {w_pct}%）" if d.evaluated else f"{d.label}（未计入）"
             draw.text((inner_x1, y), label_str, fill=ink if d.evaluated else muted, font=f_small)
             val_str = f"{d.score:.0f} / 100" if d.score is not None else "已降级跳过"
-            vw = draw.textlength(val_str, font=f_mono_sm)
-            draw.text((inner_x2 - vw, y), val_str, fill=ink if d.evaluated else muted, font=f_mono_sm)
+            vf_dim = _pick_value_font(val_str, f_mono_sm, f_small)
+            vw = draw.textlength(val_str, font=vf_dim)
+            draw.text((inner_x2 - vw, y), val_str, fill=ink if d.evaluated else muted, font=vf_dim)
             y += 26
             bar_y = y
             draw.rectangle([inner_x1, bar_y, inner_x2, bar_y + 10], fill=(230, 224, 212))
@@ -546,7 +594,7 @@ def render_report_png(report: AuditReport, options: Optional[ExportOptions] = No
                     else ""
                 )
                 stat_txt = f"月均 {_safe_money(p.monthly_cost_cny, opts)}  |  每周使用 {p.weekly_uses:g} 次{save_str}"
-            draw.text((inner_x1 + 16, y + 40), stat_txt, fill=muted, font=f_mono_sm)
+            draw.text((inner_x1 + 16, y + 40), stat_txt, fill=muted, font=f_small)
 
             ry = y + 66
             for ln in r_lines:
@@ -582,11 +630,12 @@ def render_report_png(report: AuditReport, options: Optional[ExportOptions] = No
     draw.text(((width - saw) / 2, y), save_amt, fill=green, font=f_mono_big)
     y += 62
 
-    # 趣味等价物
+    # 趣味等价物（按完整词组换行，不把「179 本技术书籍」劈成两行）
     top_eq = [eq for eq in report.equivalents[:4] if eq.count > 0]
     if top_eq:
-        eq_str = "  ·  ".join(f"{eq.count} {eq.label}" for eq in top_eq)
-        eq_wrapped = _wrap_text(draw, f"相当于：{eq_str}", f_body, inner_w)
+        eq_parts = [f"{eq.count} {eq.label}" for eq in top_eq]
+        eq_parts[0] = f"相当于：{eq_parts[0]}"
+        eq_wrapped = _wrap_segments(draw, eq_parts, "  ·  ", f_body, inner_w)
         for ln in eq_wrapped:
             lw = draw.textlength(ln, font=f_body)
             draw.text(((width - lw) / 2, y), ln, fill=ink, font=f_body)

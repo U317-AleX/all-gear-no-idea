@@ -50,17 +50,17 @@ class RoastEngine:
         self.roast_level: RoastLevel = roast_level if roast_level in ROAST_LEVEL_LABELS else "normal"
         res_path = get_resources_dir() / "roasts.json"
         self._library: Dict[str, Any] = json.loads(res_path.read_text(encoding="utf-8"))
-        self._used_templates: Set[str] = set()
+        self._usage_counts: Dict[str, int] = {}
 
     def _pick(self, candidates: Sequence[str], seed_text: str) -> str:
         if not candidates:
             return ""
-        # 优先挑选本报告尚未用过的文案，减少重复
-        unused = [c for c in candidates if c not in self._used_templates]
-        pool = unused if unused else list(candidates)
+        # 始终优先挑选本报告使用次数最少的模板，避免相邻条目撞文案
+        min_count = min(self._usage_counts.get(c, 0) for c in candidates)
+        pool = [c for c in candidates if self._usage_counts.get(c, 0) == min_count]
         digest = int(hashlib.md5(seed_text.encode("utf-8")).hexdigest()[:8], 16)
         chosen = pool[digest % len(pool)]
-        self._used_templates.add(chosen)
+        self._usage_counts[chosen] = self._usage_counts.get(chosen, 0) + 1
         return chosen
 
     def rank_summary(self, tier_code: str, seed: str = "summary") -> str:

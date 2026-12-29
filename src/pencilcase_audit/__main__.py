@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 import threading
 import time
 import webbrowser
@@ -10,7 +11,7 @@ import webbrowser
 import uvicorn
 
 from pencilcase_audit.app import create_app
-from pencilcase_audit.config import APP_TITLE, DEFAULT_HOST, DEFAULT_PORT, get_data_dir
+from pencilcase_audit.config import APP_TITLE, DEFAULT_HOST, DEFAULT_PORT, get_db_path
 
 
 def _open_browser_later(url: str) -> None:
@@ -22,6 +23,17 @@ def _open_browser_later(url: str) -> None:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    if hasattr(sys.stderr, "reconfigure"):
+        try:
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
     parser = argparse.ArgumentParser(description=f"{APP_TITLE} (Pencilcase Audit) 本地审计服务")
     parser.add_argument("--host", default=DEFAULT_HOST, help="监听地址（默认 127.0.0.1，仅本机访问）")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="监听端口（默认 8765）")
@@ -31,12 +43,12 @@ def main() -> None:
 
     url = f"http://{args.host}:{args.port}"
     print("=" * 60)
-    print(f"  🧰 {APP_TITLE} (Pencilcase Audit)")
+    print(f"  [Pencilcase Audit] {APP_TITLE}")
     print(f"  本地访问地址: {url}")
-    print(f"  数据存储目录: {get_data_dir()}")
+    print(f"  数据存储路径: {get_db_path()}")
     print("  隐私承诺: 纯本地运行，绝不上传任何账单、扫描记录或隐私路径")
     print("  按 Ctrl+C 停止服务")
-    print("=" * 60)
+    print("=" * 60, flush=True)
 
     if not args.no_browser:
         threading.Thread(target=_open_browser_later, args=(url,), daemon=True).start()

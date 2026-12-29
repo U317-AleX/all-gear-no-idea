@@ -135,6 +135,17 @@ def create_router(templates: Jinja2Templates) -> APIRouter:
             },
         )
 
+    @router.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> Response:
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+            '<rect width="64" height="64" rx="10" fill="#FCF9F2" stroke="#C62829" stroke-width="5"/>'
+            '<rect x="9" y="9" width="46" height="46" rx="5" fill="none" stroke="#C62829" stroke-width="2"/>'
+            '<text x="32" y="42" text-anchor="middle" font-family="Consolas,monospace" font-weight="700" font-size="26" fill="#C62829">PA</text>'
+            "</svg>"
+        )
+        return Response(content=svg.encode("utf-8"), media_type="image/svg+xml")
+
     @router.get("/api/health")
     def health() -> Dict[str, Any]:
         return {"status": "ok", "version": __version__}
