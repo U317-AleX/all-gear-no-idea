@@ -32,7 +32,13 @@ def _parse_optional_amount(value: Any) -> Optional[str]:
         raise ValueError("金额不能为无穷大或 NaN")
     if dec < Decimal("0"):
         raise ValueError("金额不能为负数")
-    return format(dec.quantize(Decimal("0.01")), "f")
+    try:
+        return format(dec.quantize(Decimal("0.01")), "f")
+    except InvalidOperation as exc:
+        # Keep malformed or unrepresentably large amounts as a normal
+        # validation error instead of leaking Decimal.InvalidOperation as a
+        # 500 response from the API.
+        raise ValueError("閲戦瓒呭嚭鏀寔鑼冨洿") from exc
 
 
 def _normalize_tags(value: Any) -> List[str]:

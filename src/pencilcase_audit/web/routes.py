@@ -445,8 +445,11 @@ def create_router(templates: Jinja2Templates) -> APIRouter:
                     ToolCreate(
                         name=item.name,
                         category=item.category,
-                        billing_cycle="free",
-                        amount="0.00",
+                        # A detected installation does not prove that the
+                        # product is free. Keep the price unknown until the
+                        # user confirms the actual plan.
+                        billing_cycle="monthly",
+                        amount=None,
                         currency="CNY",
                         weekly_uses=2.0,
                         config_hours=0.5,

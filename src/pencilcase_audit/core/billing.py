@@ -31,7 +31,8 @@ def parse_exchange_rates(raw_rates: Optional[Dict[str, str]] = None) -> Dict[str
     for code, val in merged.items():
         try:
             d = Decimal(str(val))
-            if d > Decimal("0"):
+            # Reject non-finite values such as Infinity before monetary math.
+            if d.is_finite() and d > Decimal("0"):
                 rates[code.upper()] = d
         except (InvalidOperation, ValueError):
             continue
@@ -112,8 +113,6 @@ def _resolve_bundle_primaries(
     """对于同一非空 bundle_group 中的未退订项目，仅选出主付费项计入总账，避免套餐重复计算。"""
     groups: Dict[str, List[ToolItem]] = {}
     for t in tools:
-        if t.status == "cancelled":
-            continue
         grp = t.bundle_group.strip().lower()
         if grp:
             groups.setdefault(grp, []).append(t)
@@ -126,8 +125,8 @@ def _resolve_bundle_primaries(
 
         def sort_key(item: ToolItem) -> tuple:
             amt = item.amount_decimal() or ZERO
-            rate = rates.get(item.currency.upper(), Decimal("1.00"))
-            cny = amt * rate
+            rate = rates.get(item.currency.upper())
+            cny = amt * rate if rate is not None else ZERO
             if item.billing_cycle == "yearly":
                 monthly = cny / MONTHS_PER_YEAR
             elif item.billing_cycle == "monthly":
@@ -137,7 +136,16 @@ def _resolve_bundle_primaries(
             else:
                 monthly = ZERO
             # 金额高者优先，同金额按 ID 较小者为主项
-            return (-monthly, item.id)
+            # Keep a known active charge as the bundle primary. Otherwise an
+            # unsupported-currency entry can hide a known subscription cost.
+            known_paid = rate is not None and cny > ZERO and item.billing_cycle != "free"
+            return (
+                0 if item.status != "cancelled" else 1,
+                0 if known_paid else 1,
+                0 if rate is not None else 1,
+                -monthly,
+                item.id,
+            )
 
         ordered = sorted(members, key=sort_key)
         primaries[grp] = ordered[0].id
@@ -196,7 +204,6 @@ def compute_billing(
         grp_key = tool.bundle_group.strip().lower()
         bundled_secondary = (
             bool(grp_key)
-            and tool.status != "cancelled"
             and bundle_primaries.get(grp_key) != tool.id
         )
         bundle_note = (
@@ -269,7 +276,12 @@ def compute_billing(
 
         if tool.status == "cancelled":
             cancelled_count += 1
-            if tool.billing_cycle in ("monthly", "yearly") and amount_cny is not None and amount_cny > ZERO:
+            if (
+                not bundled_secondary
+                and tool.billing_cycle in ("monthly", "yearly")
+                and amount_cny is not None
+                and amount_cny > ZERO
+            ):
                 saved = amount_cny * MONTHS_PER_YEAR if tool.billing_cycle == "monthly" else amount_cny
                 cancelled_annual_saved = q2(cancelled_annual_saved + saved)
             # 已退订项目不计入当前持续支出

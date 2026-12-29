@@ -187,6 +187,16 @@ class AuditRepository:
         merged = existing.model_dump(exclude={"id", "created_at", "updated_at"})
         patch_data = patch.model_dump(exclude_unset=True)
         merged.update(patch_data)
+        # A free item is normalized to amount ``0.00`` on creation.  When it
+        # is switched to a paid cycle without a new amount, that sentinel must
+        # become unknown rather than silently turning into a zero-cost paid
+        # subscription.
+        if (
+            existing.billing_cycle == "free"
+            and patch_data.get("billing_cycle") in {"monthly", "yearly", "one_time"}
+            and "amount" not in patch_data
+        ):
+            merged["amount"] = None
         validated = ToolCreate(**merged)
         now = utc_now_iso()
 

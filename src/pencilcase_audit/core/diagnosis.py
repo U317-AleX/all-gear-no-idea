@@ -232,7 +232,9 @@ def compute_equivalents(
     annual_savings: Decimal,
     config_equivalents: Optional[List[Dict[str, Any]]] = None,
 ) -> List[EquivalentItem]:
-    items = config_equivalents or DEFAULT_EQUIVALENTS
+    # ``[]`` is a valid user choice to hide equivalence hints.  Only a
+    # missing configuration should fall back to the built-in list.
+    items = DEFAULT_EQUIVALENTS if config_equivalents is None else config_equivalents
     result: List[EquivalentItem] = []
     for item in items:
         try:
@@ -401,7 +403,11 @@ def evaluate_achievements(
     history_drop = False
     if history and len(history) >= 2:
         try:
-            prev_m = Decimal(history[-1].monthly_recurring_cny)
+            # ``list_audit_history`` returns newest first, so the first entry
+            # is the immediately preceding snapshot.  Using the oldest entry
+            # can unlock the achievement because of an unrelated historical
+            # spike.
+            prev_m = Decimal(history[0].monthly_recurring_cny)
             if prev_m > billing.monthly_recurring_cny and (prev_m - billing.monthly_recurring_cny) >= Decimal("50"):
                 history_drop = True
         except Exception:
