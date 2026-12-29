@@ -1,0 +1,84 @@
+{
+  "achievements": [
+    {
+      "id": "ai_un",
+      "title": "AI 联合国",
+      "badge": "AI-UN",
+      "icon": "🌐",
+      "description": "同时登记并保有至少 4 款 AI 类服务（大模型或 AI 编程工具）。",
+      "roast": "硅谷各大模型实验室都在您的月度账单上设有常驻大使馆。"
+    },
+    {
+      "id": "ide_zoo",
+      "title": "IDE 动物园",
+      "badge": "IDE-ZOO",
+      "icon": "🦁",
+      "description": "本机检测到或台账登记了至少 5 款代码编辑器 / IDE。",
+      "roast": "光编辑器就能凑齐一支足球队，可惜球场上还没有项目开赛。"
+    },
+    {
+      "id": "pkm_master",
+      "title": "知识管理大师",
+      "badge": "PKM-PRO",
+      "icon": "🧠",
+      "description": "同时拥有至少 3 款知识管理或笔记软件。",
+      "roast": "打造了三座富丽堂皇的第二大脑，里面存放着同一篇未读完的剪藏。"
+    },
+    {
+      "id": "config_is_work",
+      "title": "配置即生产力",
+      "badge": "DOTFILE",
+      "icon": "🛠️",
+      "description": "整体配置折腾时间占比超过 80%（且总记录工时 >= 2 小时）。",
+      "roast": "您不是在用工具干活，您是在全职为工具做室内装修。"
+    },
+    {
+      "id": "keyboard_wholesaler",
+      "title": "键盘批发商",
+      "badge": "KEYS-4+",
+      "icon": "⌨️",
+      "description": "台账中拥有至少 4 把机械键盘。",
+      "roast": "物理上只有两只手，精神上却已经武装了一个连的码字部队。"
+    },
+    {
+      "id": "cyber_merit_box",
+      "title": "电子功德箱",
+      "badge": "MERIT",
+      "icon": "🔔",
+      "description": "存在至少 2 项持续付费但每周使用为 0 次的订阅。",
+      "roast": "每月准时往 SaaS 厂商账户里投香火钱，功德无量，产出随缘。"
+    },
+    {
+      "id": "auto_renew_philanthropist",
+      "title": "自动续费慈善家",
+      "badge": "RENEW",
+      "icon": "💸",
+      "description": "存在至少 3 项开启自动续费且长期闲置的付费订阅。",
+      "roast": "您的自动续费机制运转得比大多数线上微服务都要稳定。"
+    },
+    {
+      "id": "productivity_tycoon",
+      "title": "生产力首富",
+      "badge": "TYCOON",
+      "icon": "👑",
+      "description": "当前月均持续订阅支出达到或超过 ¥500。",
+      "roast": "每个月给效率交的房租，已经快赶上某些城市的单间月租了。"
+    },
+    {
+      "id": "reformed_minimalist",
+      "title": "洗心革面",
+      "badge": "REFORM",
+      "icon": "🌱",
+      "description": "通过退订已止损（已退订项目年化费用 >= ¥600，或较上次体检显著降费）。",
+      "roast": "痛定思痛、果断退订，您正在从装备焦虑的泥潭中优雅上岸！"
+    },
+    {
+      "id": "extension_hoarder",
+      "title": "插件收藏家",
+      "badge": "EXT-50+",
+      "icon": "🧩",
+      "description": "本机扫描检测到编辑器扩展数量达到 50 个以上。",
+      "roast": "您的编辑器启动时间，已经足以泡好一杯手冲咖啡。"
+    }
+  ]
+}
