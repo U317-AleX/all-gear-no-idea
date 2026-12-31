@@ -13,7 +13,6 @@ from pencilcase_audit.core.scoring import compute_audit_score
 from pencilcase_audit.storage.models import (
     AppSettings,
     GitActivitySnapshot,
-    ScanSnapshot,
     ToolItem,
 )
 
@@ -71,7 +70,6 @@ def simulate_savings(
     actions: Sequence[SavingsAction],
     settings: Optional[AppSettings] = None,
     git_snapshot: Optional[GitActivitySnapshot] = None,
-    scan_snapshot: Optional[ScanSnapshot] = None,
 ) -> SavingsSimulationResult:
     """使用与主诊断完全一致的后端算法重算调整前后指标，保证单一事实来源。"""
     cfg = settings or AppSettings()
@@ -79,7 +77,7 @@ def simulate_savings(
 
     before_billing = compute_billing(tools, cfg.exchange_rates, cfg.custom_categories)
     before_overlap = analyze_overlaps(before_billing)
-    before_score_res = compute_audit_score(before_billing, before_overlap, git_snapshot, scan_snapshot)
+    before_score_res = compute_audit_score(before_billing, before_overlap, git_snapshot)
 
     simulated_tools: List[ToolItem] = []
     resell_hw_count = 0
@@ -132,7 +130,7 @@ def simulate_savings(
 
     after_billing = compute_billing(simulated_tools, cfg.exchange_rates, cfg.custom_categories)
     after_overlap = analyze_overlaps(after_billing)
-    after_score_res = compute_audit_score(after_billing, after_overlap, git_snapshot, scan_snapshot)
+    after_score_res = compute_audit_score(after_billing, after_overlap, git_snapshot)
 
     monthly_savings = q2(max(before_billing.monthly_recurring_cny - after_billing.monthly_recurring_cny, ZERO))
     annual_savings = q2(max(before_billing.annual_recurring_cny - after_billing.annual_recurring_cny, ZERO))

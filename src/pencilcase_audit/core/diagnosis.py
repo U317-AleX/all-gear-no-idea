@@ -23,7 +23,6 @@ from pencilcase_audit.storage.models import (
     AuditHistoryItem,
     GitActivitySnapshot,
     RoastLevel,
-    ScanSnapshot,
     ToolItem,
 )
 
@@ -225,7 +224,6 @@ class AuditReport:
     achievements: List[AchievementItem]
     upcoming_renewals: List[RenewalReminder]
     git_snapshot: Optional[GitActivitySnapshot]
-    scan_snapshot: Optional[ScanSnapshot]
 
 
 def compute_equivalents(
@@ -364,7 +362,6 @@ def _diagnose_single_tool(
 
 def evaluate_achievements(
     billing: BillingSummary,
-    scan_snapshot: Optional[ScanSnapshot],
     history: Optional[Sequence[AuditHistoryItem]] = None,
 ) -> List[AchievementItem]:
     """根据真实数据触发隐藏成就（绝不凭空触发）。"""
@@ -373,14 +370,8 @@ def evaluate_achievements(
     active_items = [bi for bi in billing.items if bi.tool.status != "cancelled"]
 
     ai_count = sum(1 for bi in active_items if bi.tool.category in ("ai_llm", "ai_coding"))
-    ledger_ide_count = sum(1 for bi in active_items if bi.tool.category == "ide")
-    scanned_ide_count = scan_snapshot.counts_by_category.get("ide", 0) if scan_snapshot else 0
-    ide_count = max(ledger_ide_count, scanned_ide_count)
-
-    pkm_count = max(
-        sum(1 for bi in active_items if bi.tool.category == "pkm"),
-        scan_snapshot.counts_by_category.get("pkm", 0) if scan_snapshot else 0,
-    )
+    ide_count = sum(1 for bi in active_items if bi.tool.category == "ide")
+    pkm_count = sum(1 for bi in active_items if bi.tool.category == "pkm")
     keyboard_count = sum(
         1
         for bi in active_items
@@ -398,7 +389,6 @@ def evaluate_achievements(
     )
     total_hours = billing.total_config_hours + billing.total_work_hours
     cfg_ratio = billing.overall_config_ratio or 0.0
-    total_ext = scan_snapshot.total_extensions if scan_snapshot else 0
 
     history_drop = False
     if history and len(history) >= 2:
@@ -415,7 +405,7 @@ def evaluate_achievements(
 
     checks: Dict[str, tuple[bool, str]] = {
         "ai_un": (ai_count >= 4, f"当前登记 {ai_count} 款 AI 服务"),
-        "ide_zoo": (ide_count >= 5, f"检测到/登记 {ide_count} 款编辑器"),
+        "ide_zoo": (ide_count >= 5, f"登记 {ide_count} 款编辑器"),
         "pkm_master": (pkm_count >= 3, f"拥有 {pkm_count} 款知识管理软件"),
         "config_is_work": (
             total_hours >= 2.0 and cfg_ratio > THRESHOLDS["config_extreme_ratio"],
@@ -432,7 +422,6 @@ def evaluate_achievements(
             billing.cancelled_annual_saved_cny >= Decimal("600") or history_drop,
             f"已退订止损年化 {fmt_cny(billing.cancelled_annual_saved_cny)}" if billing.cancelled_annual_saved_cny > ZERO else "较历史体检月费显著下降",
         ),
-        "extension_hoarder": (total_ext >= 50, f"本机检测到 {total_ext} 个编辑器扩展"),
     }
 
     achievements: List[AchievementItem] = []
@@ -540,7 +529,6 @@ def build_audit_report(
     tools: Sequence[ToolItem],
     settings: Optional[AppSettings] = None,
     git_snapshot: Optional[GitActivitySnapshot] = None,
-    scan_snapshot: Optional[ScanSnapshot] = None,
     history: Optional[Sequence[AuditHistoryItem]] = None,
     roast_level_override: Optional[RoastLevel] = None,
 ) -> AuditReport:
@@ -566,7 +554,6 @@ def build_audit_report(
         billing=billing,
         overlap=overlap,
         git_snapshot=git_snapshot,
-        scan_snapshot=scan_snapshot,
     )
 
     prescriptions: List[PrescriptionItem] = []
@@ -603,23 +590,16 @@ def build_audit_report(
         if bi.tool.status != "cancelled"
         and bi.tool.category in ("ai_llm", "ai_coding", "ide", "dev_infra", "terminal")
     )
-    if scan_snapshot:
-        dev_tool_count = max(
-            dev_tool_count,
-            scan_snapshot.counts_by_category.get("ide", 0)
-            + scan_snapshot.counts_by_category.get("ai_coding", 0),
-        )
-
     headline = (
         roast_engine.rank_summary(score.rank.code, f"{score.index_score}-{len(tools)}")
         if score.has_enough_data
-        else "档案袋目前空空如也。请先扫描本机文具或登记几项订阅，主治医师随时准备开方。"
+        else "档案袋目前空空如也。请先登记工具或订阅，主治医师随时准备开方。"
     )
     config_diag = roast_engine.config_ratio_roast(billing.overall_config_ratio)
     git_diag = roast_engine.git_activity_roast(git_snapshot, max(dev_tool_count, 1))
     savings_closing = roast_engine.savings_closing(annual_saveable, kb_price)
 
-    achievements = evaluate_achievements(billing, scan_snapshot, history)
+    achievements = evaluate_achievements(billing, history)
     upcoming_renewals = get_upcoming_renewals(billing)
     now = datetime.now().astimezone()
 
@@ -643,5 +623,4 @@ def build_audit_report(
         achievements=achievements,
         upcoming_renewals=upcoming_renewals,
         git_snapshot=git_snapshot,
-        scan_snapshot=scan_snapshot,
     )

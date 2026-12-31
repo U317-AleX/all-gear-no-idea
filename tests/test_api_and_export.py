@@ -3,113 +3,76 @@
 from __future__ import annotations
 
 import io
-from pathlib import Path
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from pencilcase_audit.app import create_app
 
 
-def make_client(tmp_path: Path) -> TestClient:
-    app = create_app(
-        db_path=tmp_path / "real.sqlite3",
-        demo_db_path=tmp_path / "demo.sqlite3",
-    )
-    return TestClient(app)
+client = TestClient(create_app())
+ledger = {
+    "tools": [{
+        "name": "Cursor Pro", "amount": "145", "category": "ai_coding",
+        "weekly_uses": 0, "status": "idle", "notes": "SUPER_PRIVATE_REMARK_999",
+    }],
+    "settings": {"display_alias": "PRIVATE_REAL_NAME_888"},
+}
 
 
-def test_end_to_end_api_and_demo_isolation(tmp_path: Path) -> None:
-    client = make_client(tmp_path)
+def report(data):
+    response = client.post("/api/report", json=data)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    return response.json()["report"]
 
-    # 首页与健康检查
+
+def test_stateless_web_and_demo_isolation():
     assert client.get("/").status_code == 200
     assert client.get("/api/health").json()["status"] == "ok"
-
-    # 演示模式应有数据，且不影响真实模式
-    demo_rep = client.get("/api/report?demo=true").json()
-    real_rep = client.get("/api/report").json()
-    assert demo_rep["billing"]["active_tool_count"] >= 10
-    assert real_rep["billing"]["active_tool_count"] == 0
-
-    # 在真实台账中批量添加预设
-    preset_res = client.post(
-        "/api/tools/presets",
-        json={"preset_ids": ["chatgpt-plus", "claude-pro", "cursor-pro", "mechanical-keyboard"]},
-    )
-    assert preset_res.status_code == 201
-    assert preset_res.json()["created_count"] == 4
-
-    # 新增含私人备注的工具，用于后续验证导出隐私脱敏
-    secret_note = "PRIVATE_NOTE_XYZ_DO_NOT_LEAK"
-    create_res = client.post(
-        "/api/tools",
-        json={
-            "name": "Secret AI Tool",
-            "category": "ai_llm",
-            "billing_cycle": "monthly",
-            "amount": "199",
-            "currency": "CNY",
-            "weekly_uses": 0,
-            "status": "idle",
-            "notes": secret_note,
-        },
-    )
-    assert create_res.status_code == 201
-    tool_id = create_res.json()["id"]
-
-    # 更新个人昵称，用于验证匿名导出时被隐藏
-    cur_settings = client.get("/api/settings").json()
-    cur_settings["display_alias"] = "REAL_USER_ALEX_SECRET"
-    assert client.put("/api/settings", json=cur_settings).status_code == 200
-
-    # 报告与快照保存
-    rep = client.get("/api/report?save_snapshot=true").json()
-    assert rep["billing"]["active_tool_count"] == 5
-    assert len(rep["history"]) == 1
-
-    # 省钱模拟
-    sim = client.post(
-        "/api/savings/simulate",
-        json={"actions": [{"tool_id": tool_id, "action": "cancel"}]},
-    ).json()
-    assert sim["monthly_savings_cny"] == "199.00"
-    assert sim["annual_savings_cny"] == "2388.00"
-
-    # 清空接口缺少 confirm=true 必须拒绝
-    assert client.post("/api/tools/clear", json={"confirm": False}).status_code == 400
-    assert client.post("/api/tools/clear", json={"confirm": True}).status_code == 200
-    assert client.get("/api/tools").json()["total"] == 0
+    boot = client.get("/api/bootstrap").json()
+    assert report(boot["demo"])["billing"]["active_tool_count"] >= 10
+    assert report(ledger)["billing"]["annual_recurring_cny"] == "1740.00"
+    assert report({"tools": []})["billing"]["total_tool_count"] == 0
+    assert client.get("/api/report").status_code == 405
+    assert client.get("/api/data/export").status_code == 404
+    assert client.post("/api/export/renewals.ics", json=ledger).text.startswith("BEGIN:VCALENDAR")
 
 
-def test_report_exports_png_svg_html_consistency_and_privacy(tmp_path: Path) -> None:
-    client = make_client(tmp_path)
+@pytest.mark.parametrize("method,path", [
+    ("get", "scan/stream"), ("post", "scan/run"), ("get", "scan/latest"),
+    ("post", "scan/import"), ("post", "git/analyze"), ("get", "git/latest"),
+])
+def test_no_host_inspection(method, path):
+    assert client.request(method, "/api/" + path).status_code == 404
 
-    # 写入自定义昵称和包含私密备注的工具
-    st = client.get("/api/settings").json()
-    st["display_alias"] = "PRIVATE_REAL_NAME_888"
-    client.put("/api/settings", json=st)
 
-    client.post(
-        "/api/tools",
-        json={
-            "name": "Cursor Pro",
-            "category": "ai_coding",
-            "billing_cycle": "monthly",
-            "amount": "145",
-            "currency": "CNY",
-            "weekly_uses": 0,
-            "status": "idle",
-            "notes": "SUPER_PRIVATE_REMARK_999",
-        },
-    )
+def test_manual_activity_optional_and_validated():
+    activity = dict(window_days=7, repo_count=1, total_commits=3, active_days=2)
+    assert report(ledger)["git_snapshot"] is None
+    assert report({**ledger, "activity": activity})["git_snapshot"]["total_commits"] == 3
+    for patch in ({"active_days": 4}, {"paths": ["/tmp"]}, {"total_commits": -1}, {"window_days": 5}):
+        invalid = {**ledger, "activity": {**activity, **patch}}
+        assert client.post("/api/report", json=invalid).status_code == 422
 
-    rep = client.get("/api/report").json()
+
+def test_savings_has_no_side_effects():
+    request = {"ledger": ledger, "actions": [{"tool_id": 1, "action": "cancel"}]}
+    simulated = client.post("/api/savings/simulate", json=request).json()
+    assert simulated["annual_savings_cny"] == "1740.00"
+    assert report(ledger)["billing"]["monthly_recurring_cny"] == "145.00"
+    request["actions"] *= 2
+    assert client.post("/api/savings/simulate", json=request).status_code == 422
+
+
+def test_report_exports_png_svg_html_consistency_and_privacy():
+    rep = report(ledger)
     score_str = str(rep["score"]["index_score"])
     rank_title = rep["score"]["rank"]["title"]
 
     # 1. PNG 社死小票与完整报告验证（真实 Pillow 解析校验尺寸与图像有效）
     for variant in ("receipt", "full"):
-        png_res = client.get(f"/api/export/report?format=png&variant={variant}&anonymize=true")
+        png_res = client.post(f"/api/export/report?format=png&variant={variant}", json=ledger)
         assert png_res.status_code == 200
         assert png_res.headers["content-type"].startswith("image/png")
         img = Image.open(io.BytesIO(png_res.content))
@@ -118,8 +81,8 @@ def test_report_exports_png_svg_html_consistency_and_privacy(tmp_path: Path) -> 
         assert img.height >= 800
 
     # 2. SVG 矢量报告一致性与隐私脱敏校验
-    svg_res = client.get(
-        "/api/export/report?format=svg&variant=receipt&anonymize=true&include_tool_names=false&include_price_details=false"
+    svg_res = client.post(
+        "/api/export/report?format=svg&variant=receipt", json=ledger
     )
     assert svg_res.status_code == 200
     svg_txt = svg_res.text
@@ -133,7 +96,7 @@ def test_report_exports_png_svg_html_consistency_and_privacy(tmp_path: Path) -> 
     assert "¥***" in svg_txt            # include_price_details=false 已脱敏
 
     # 3. 离线独立 HTML 报告一致性与隐私脱敏校验
-    html_res = client.get("/api/export/report?format=html&variant=full&anonymize=true")
+    html_res = client.post("/api/export/report?format=html&variant=full&include_tool_names=true", json=ledger)
     assert html_res.status_code == 200
     html_txt = html_res.text
     assert "<!DOCTYPE html>" in html_txt
@@ -141,4 +104,4 @@ def test_report_exports_png_svg_html_consistency_and_privacy(tmp_path: Path) -> 
     assert rank_title in html_txt
     assert "PRIVATE_REAL_NAME_888" not in html_txt
     assert "SUPER_PRIVATE_REMARK_999" not in html_txt
-    assert "Cursor Pro" in html_txt  # 默认 include_tool_names=true
+    assert "Cursor Pro" in html_txt  # 主动选择展示名称

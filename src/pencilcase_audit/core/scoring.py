@@ -15,7 +15,7 @@ from pencilcase_audit.config import (
 )
 from pencilcase_audit.core.billing import BillingSummary
 from pencilcase_audit.core.overlap import OverlapSummary
-from pencilcase_audit.storage.models import GitActivitySnapshot, ScanSnapshot
+from pencilcase_audit.storage.models import GitActivitySnapshot
 
 
 @dataclass
@@ -270,7 +270,6 @@ def _score_cost_per_use_dimension(billing: BillingSummary) -> DimensionScore:
 def _score_activity_dimension(
     billing: BillingSummary,
     git_snapshot: Optional[GitActivitySnapshot],
-    scan_snapshot: Optional[ScanSnapshot],
 ) -> DimensionScore:
     if not git_snapshot or not git_snapshot.git_available or git_snapshot.valid_repo_count <= 0:
         return DimensionScore(
@@ -280,7 +279,7 @@ def _score_activity_dimension(
             effective_weight=0.0,
             score=None,
             evaluated=False,
-            detail="未提供本地 Git 仓库数据，已跳过该维度并将权重按比例分配至其余维度（绝不直接判为零产出）。",
+            detail="未填写 Git 活跃度，已跳过该维度并将权重按比例分配至其余维度（绝不直接判为零产出）。",
         )
 
     # 折算为 30 天标准提交数
@@ -291,12 +290,6 @@ def _score_activity_dimension(
         if bi.tool.status != "cancelled"
         and bi.tool.category in ("ai_llm", "ai_coding", "ide", "dev_infra", "terminal")
     )
-    if scan_snapshot:
-        scanned_dev = (
-            scan_snapshot.counts_by_category.get("ide", 0)
-            + scan_snapshot.counts_by_category.get("ai_coding", 0)
-        )
-        dev_gear_count = max(dev_gear_count, scanned_dev)
     dev_gear_count = max(dev_gear_count, 1)
 
     # 装备与活跃度失衡：高装备数 + 低提交 => 高分；高提交 => 低分
@@ -333,7 +326,6 @@ def compute_audit_score(
     billing: BillingSummary,
     overlap: OverlapSummary,
     git_snapshot: Optional[GitActivitySnapshot] = None,
-    scan_snapshot: Optional[ScanSnapshot] = None,
 ) -> AuditScoreResult:
     """汇总五个评分维度，缺失数据时按比例重分配权重并输出可信度说明。"""
     dims = [
@@ -341,7 +333,7 @@ def compute_audit_score(
         _score_config_dimension(billing),
         _score_overlap_dimension(billing, overlap),
         _score_cost_per_use_dimension(billing),
-        _score_activity_dimension(billing, git_snapshot, scan_snapshot),
+        _score_activity_dimension(billing, git_snapshot),
     ]
 
     evaluated_dims = [d for d in dims if d.evaluated and d.score is not None]

@@ -30,6 +30,8 @@ def _parse_optional_amount(value: Any) -> Optional[str]:
         raise ValueError("金额必须是有效数字或留空") from exc
     if not dec.is_finite():
         raise ValueError("金额不能为无穷大或 NaN")
+    if dec > Decimal("999999999.99"):
+        raise ValueError("单笔金额过大")
     if dec < Decimal("0"):
         raise ValueError("金额不能为负数")
     try:
@@ -38,7 +40,7 @@ def _parse_optional_amount(value: Any) -> Optional[str]:
         # Keep malformed or unrepresentably large amounts as a normal
         # validation error instead of leaking Decimal.InvalidOperation as a
         # 500 response from the API.
-        raise ValueError("閲戦瓒呭嚭鏀寔鑼冨洿") from exc
+        raise ValueError("金额超出支持范围") from exc
 
 
 def _normalize_tags(value: Any) -> List[str]:
@@ -54,6 +56,8 @@ def _normalize_tags(value: Any) -> List[str]:
     cleaned: List[str] = []
     for item in raw:
         norm = item.lower()
+        if len(norm) > 60 or len(cleaned) >= 32:
+            raise ValueError("最多 32 个标签，每个最多 60 字")
         if norm and norm not in seen:
             seen.add(norm)
             cleaned.append(norm)
@@ -136,46 +140,6 @@ class ToolCreate(ToolBase):
     pass
 
 
-class ToolUpdate(BaseModel):
-    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
-    category: Optional[str] = Field(default=None, min_length=1, max_length=50)
-    billing_cycle: Optional[BillingCycle] = None
-    amount: Optional[str] = None
-    currency: Optional[str] = Field(default=None, min_length=3, max_length=6)
-    weekly_uses: Optional[float] = Field(default=None, ge=0.0, le=500.0)
-    config_hours: Optional[float] = Field(default=None, ge=0.0, le=10000.0)
-    work_hours: Optional[float] = Field(default=None, ge=0.0, le=10000.0)
-    tags: Optional[List[str]] = None
-    status: Optional[ToolStatus] = None
-    notes: Optional[str] = Field(default=None, max_length=1000)
-    purchase_date: Optional[str] = Field(default=None, max_length=20)
-    next_renewal_date: Optional[str] = Field(default=None, max_length=20)
-    auto_renew: Optional[bool] = None
-    expected_lifespan_months: Optional[int] = Field(default=None, ge=1, le=240)
-    is_essential: Optional[bool] = None
-    is_irreplaceable: Optional[bool] = None
-    bundle_group: Optional[str] = Field(default=None, max_length=80)
-
-    @field_validator("amount", mode="before")
-    @classmethod
-    def validate_amount(cls, v: Any) -> Optional[str]:
-        return _parse_optional_amount(v)
-
-    @field_validator("tags", mode="before")
-    @classmethod
-    def validate_tags(cls, v: Any) -> Optional[List[str]]:
-        if v is None:
-            return None
-        return _normalize_tags(v)
-
-    @field_validator("currency", mode="before")
-    @classmethod
-    def clean_currency(cls, v: Any) -> Optional[str]:
-        if v is None:
-            return None
-        return str(v).strip().upper() or "CNY"
-
-
 class ToolItem(ToolBase):
     id: int
     created_at: str
@@ -189,48 +153,6 @@ class ToolItem(ToolBase):
         return Decimal(self.amount)
 
 
-class DetectedToolEntry(BaseModel):
-    key: str
-    name: str
-    category: str
-    status: Literal["detected", "not_detected", "unsupported", "error"]
-    method: str = ""
-    evidence: str = ""
-    version: Optional[str] = None
-    suggested_preset_id: Optional[str] = None
-    tags: List[str] = Field(default_factory=list)
-
-
-class ExtensionSummary(BaseModel):
-    editor: str
-    status: Literal["detected", "not_detected", "unsupported", "error"]
-    total_count: int = 0
-    ai_extensions: List[str] = Field(default_factory=list)
-    note: str = ""
-
-
-class ScanSnapshot(BaseModel):
-    scanned_at: str
-    platform: str
-    items: List[DetectedToolEntry] = Field(default_factory=list)
-    extensions: List[ExtensionSummary] = Field(default_factory=list)
-    counts_by_category: Dict[str, int] = Field(default_factory=dict)
-    total_detected: int = 0
-    total_extensions: int = 0
-    summary_lines: List[str] = Field(default_factory=list)
-    diagnosis_line: str = ""
-
-
-class GitRepoStat(BaseModel):
-    label: str
-    path_hash: str = ""
-    status: Literal["ok", "not_git", "empty", "error"]
-    commits: int = 0
-    active_days: int = 0
-    last_commit_at: Optional[str] = None
-    message: str = ""
-
-
 class GitActivitySnapshot(BaseModel):
     analyzed_at: str
     window_days: int = 30
@@ -242,7 +164,6 @@ class GitActivitySnapshot(BaseModel):
     avg_commits_per_day: float = 0.0
     longest_streak_days: int = 0
     last_commit_at: Optional[str] = None
-    repos: List[GitRepoStat] = Field(default_factory=list)
     note: str = "Git 提交次数仅作为趣味性活跃指标，无法全面衡量真实工作产出。"
 
 
@@ -263,9 +184,30 @@ class AuditHistoryItem(BaseModel):
 
 class AppSettings(BaseModel):
     roast_level: RoastLevel = "normal"
-    display_alias: str = "匿名装备爱好者"
+    display_alias: str = Field(default="匿名装备爱好者", max_length=40)
     exchange_rates: Dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_EXCHANGE_RATES))
     equivalents: List[Dict[str, Any]] = Field(
         default_factory=lambda: [dict(item) for item in DEFAULT_EQUIVALENTS]
     )
     custom_categories: Dict[str, Dict[str, str]] = Field(default_factory=dict)
+
+    @field_validator("exchange_rates")
+    @classmethod
+    def validate_rates(cls, rates: Dict[str, str]) -> Dict[str, str]:
+        for code, raw in rates.items():
+            try:
+                rate = Decimal(raw)
+            except InvalidOperation as exc:
+                raise ValueError("请填写有效汇率") from exc
+            if not rate.is_finite() or not Decimal("0.000001") <= rate <= Decimal("100000"):
+                raise ValueError("汇率超出范围")
+        return {**DEFAULT_EXCHANGE_RATES, **rates, "CNY": "1.00"}
+
+    @field_validator("equivalents")
+    @classmethod
+    def validate_equivalents(cls, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        for item in items:
+            price = item.get("unit_price")
+            if not isinstance(price, (int, float)) or not 1 <= price <= 10**9:
+                raise ValueError("等价物单价需在 1 到 10 亿之间")
+        return items

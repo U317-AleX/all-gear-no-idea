@@ -11,7 +11,7 @@ import webbrowser
 import uvicorn
 
 from pencilcase_audit.app import create_app
-from pencilcase_audit.config import APP_TITLE, DEFAULT_HOST, DEFAULT_PORT, get_db_path
+from pencilcase_audit.config import APP_TITLE, DEFAULT_HOST, DEFAULT_PORT
 
 
 def _open_browser_later(url: str) -> None:
@@ -34,7 +34,7 @@ def main() -> None:
         except Exception:
             pass
 
-    parser = argparse.ArgumentParser(description=f"{APP_TITLE} (Pencilcase Audit) 本地审计服务")
+    parser = argparse.ArgumentParser(description=f"{APP_TITLE} (Pencilcase Audit) 网页审计服务")
     parser.add_argument("--host", default=DEFAULT_HOST, help="监听地址（默认 127.0.0.1，仅本机访问）")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="监听端口（默认 8765）")
     parser.add_argument("--no-browser", action="store_true", help="启动时不自动打开浏览器")
@@ -44,9 +44,8 @@ def main() -> None:
     url = f"http://{args.host}:{args.port}"
     print("=" * 60)
     print(f"  [Pencilcase Audit] {APP_TITLE}")
-    print(f"  本地访问地址: {url}")
-    print(f"  数据存储路径: {get_db_path()}")
-    print("  隐私承诺: 纯本地运行，绝不上传任何账单、扫描记录或隐私路径")
+    print(f"  访问地址: {url}")
+    print("  网页版 · 台账由浏览器保存，服务端按请求计算")
     print("  按 Ctrl+C 停止服务")
     print("=" * 60, flush=True)
 

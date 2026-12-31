@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from pencilcase_audit.app import create_app
 from pencilcase_audit.core.billing import compute_billing
 from pencilcase_audit.core.diagnosis import compute_equivalents, evaluate_achievements
-from pencilcase_audit.storage.models import AuditHistoryItem, ToolCreate, ToolItem, ToolUpdate
-from pencilcase_audit.storage.repository import AuditRepository
+from pencilcase_audit.storage.models import AuditHistoryItem, ToolCreate, ToolItem
 
 
 def make_tool(tool_id: int = 1, **kwargs) -> ToolItem:
@@ -51,43 +48,11 @@ def test_unrepresentably_large_amount_is_a_validation_error() -> None:
     raise AssertionError("an unrepresentably large amount must be rejected")
 
 
-def test_free_to_paid_update_clears_free_amount_sentinel(tmp_path: Path) -> None:
-    repo = AuditRepository.from_path(tmp_path / "ledger.sqlite3")
-    created = repo.create_tool(ToolCreate(name="Free tool", billing_cycle="free"))
-
-    updated = repo.update_tool(created.id, ToolUpdate(billing_cycle="monthly"))
-
-    assert updated is not None
-    assert updated.billing_cycle == "monthly"
-    assert updated.amount is None
-    assert compute_billing(repo.list_tools()).unknown_price_count == 1
-
-
-def test_unknown_scan_import_is_not_marked_free(tmp_path: Path) -> None:
-    app = create_app(db_path=tmp_path / "real.sqlite3", demo_db_path=tmp_path / "demo.sqlite3")
-    client = TestClient(app)
-
-    response = client.post(
-        "/api/scan/import",
-        json={
-            "items": [
-                {
-                    "key": "logseq",
-                    "name": "Logseq",
-                    "category": "pkm",
-                    "suggested_preset_id": None,
-                    "tags": ["pkm", "notes"],
-                }
-            ]
-        },
-    )
-
-    assert response.status_code == 201
-    imported = response.json()["items"][0]
-    assert imported["billing_cycle"] == "monthly"
-    assert imported["amount"] is None
-    report = client.get("/api/report").json()
+def test_manual_unknown_price_is_not_marked_free() -> None:
+    client = TestClient(create_app())
+    report = client.post("/api/report", json={"tools": [{"name": "Logseq"}]}).json()["report"]
     assert report["billing"]["unknown_price_count"] == 1
+    assert report["billing"]["items"][0]["tool"]["amount"] is None
 
 
 def test_bundle_primary_keeps_known_currency_cost() -> None:
@@ -150,7 +115,7 @@ def test_reformed_achievement_uses_latest_history_snapshot() -> None:
         ),
     ]
 
-    achievements = evaluate_achievements(billing, None, history)
+    achievements = evaluate_achievements(billing, history)
 
     reformed = next(item for item in achievements if item.id == "reformed_minimalist")
     assert reformed.unlocked is False

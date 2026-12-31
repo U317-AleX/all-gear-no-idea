@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pencilcase-audit"
-version = "1.0.0"
-description = "差生文具检测仪 — 面向程序员、AI工具爱好者和数码装备党的本地消费与生产力审计工具"
+version = "2.0.0"
+description = "差生文具检测仪 — 面向程序员、AI工具爱好者和数码装备党的网页版消费与生产力审计工具"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}

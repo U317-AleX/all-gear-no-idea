@@ -1,8 +1,7 @@
-"""集中管理配置、评分权重、阈值、汇率、段位与数据存储路径。"""
+"""集中管理配置、评分权重、阈值、汇率、段位与资源路径。"""
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -182,42 +181,6 @@ def get_rank_tier(score: int) -> RankTier:
         if tier.min_score <= clamped <= tier.max_score:
             return tier
     return RANK_TIERS[-1]
-
-
-def get_data_dir() -> Path:
-    """获取本地用户数据目录，默认 ~/.pencilcase-audit；若不可写则安全降级至 ./data/local。"""
-    custom_dir = os.environ.get("PENCILCASE_AUDIT_DATA_DIR")
-    if custom_dir:
-        path = Path(custom_dir).expanduser().resolve()
-        path.mkdir(parents=True, exist_ok=True)
-        return path
-
-    preferred = Path.home() / ".pencilcase-audit"
-    try:
-        preferred.mkdir(parents=True, exist_ok=True)
-        return preferred
-    except OSError:
-        fallback = Path.cwd() / "data" / "local"
-        fallback.mkdir(parents=True, exist_ok=True)
-        return fallback
-
-
-def get_db_path(demo: bool = False) -> Path:
-    """获取 SQLite 数据库路径。支持通过环境变量覆盖以便测试隔离。"""
-    if demo:
-        demo_env = os.environ.get("PENCILCASE_AUDIT_DEMO_DB")
-        if demo_env:
-            p = Path(demo_env).expanduser().resolve()
-            p.parent.mkdir(parents=True, exist_ok=True)
-            return p
-        return get_data_dir() / "demo_audit.sqlite3"
-
-    custom_db = os.environ.get("PENCILCASE_AUDIT_DB")
-    if custom_db:
-        p = Path(custom_db).expanduser().resolve()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
-    return get_data_dir() / "audit.sqlite3"
 
 
 def get_resources_dir() -> Path:

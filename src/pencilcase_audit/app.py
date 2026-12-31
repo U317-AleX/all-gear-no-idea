@@ -3,36 +3,40 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from pencilcase_audit import __version__
-from pencilcase_audit.config import APP_TITLE, get_db_path
-from pencilcase_audit.storage.repository import AuditRepository
+from pencilcase_audit.config import APP_TITLE
 from pencilcase_audit.web.routes import create_router
 
 
 def create_app(
-    db_path: Optional[Path] = None,
-    demo_db_path: Optional[Path] = None,
     start_in_demo: bool = False,
 ) -> FastAPI:
     """构建并返回可独立测试的 FastAPI 应用实例。"""
     app = FastAPI(
         title=APP_TITLE,
         version=__version__,
-        docs_url="/api/docs",
+        docs_url=None,
+        openapi_url=None,
         redoc_url=None,
     )
 
-    real_path = db_path or get_db_path(demo=False)
-    d_path = demo_db_path or get_db_path(demo=True)
+    @app.middleware("http")
+    async def privacy_headers(request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        )
+        return response
 
-    app.state.repo = AuditRepository.from_path(real_path)
-    app.state.demo_repo = AuditRepository.from_path(d_path)
     app.state.start_in_demo = start_in_demo
 
     web_dir = Path(__file__).resolve().parent / "web"

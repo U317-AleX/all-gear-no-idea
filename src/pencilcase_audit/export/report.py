@@ -1052,7 +1052,7 @@ def render_report_html(report: AuditReport, options: Optional[ExportOptions] = N
       <p style="font-size:12px;color:var(--muted);margin-top:12px;">{html.escape(report.savings_closing_roast)}</p>
     </div>
     <footer>
-      <div>建议三个月后复查 · 本报告仅在本地生成，默认隐藏敏感隐私路径与备注</div>
+      <div>建议三个月后复查 · 网页版生成 · 私人备注不随报告导出</div>
       <div class="mono" style="margin-top:6px;">pencilcase-audit · {html.escape(report.archive_id)}</div>
       <button class="print-btn" onclick="window.print()">打印 / 另存为 PDF</button>
     </footer>
