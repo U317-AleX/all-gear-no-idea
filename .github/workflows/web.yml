@@ -1,0 +1,33 @@
+name: Web checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ".[dev]"
+      - run: python -m pytest -q
+      - run: docker compose up --build --wait --wait-timeout 90
+      - name: Check container, manual billing and PNG export
+        run: |
+          python - <<'PY'
+          import io
+          import httpx
+          from PIL import Image
+          with httpx.Client(base_url="http://127.0.0.1:8765") as c:
+              assert "自助填报" in c.get("/").text
+              assert c.get("/static/app.js").is_success
+              ledger = {"tools": [{"name": "测试工具", "amount": "28"}]}
+              report = c.post("/api/report", json=ledger).raise_for_status().json()
+              assert report["report"]["billing"]["annual_recurring_cny"] == "336.00"
+              png = c.post("/api/export/report", json=ledger).raise_for_status()
+              Image.open(io.BytesIO(png.content)).verify()
+          PY
+      - if: always()
+        run: docker compose logs && docker compose down

@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!LICENSE
+!src/
+!src/pencilcase_audit/
+!src/pencilcase_audit/**
+**/__pycache__/
+**/*.pyc
+**/*.db
+**/*.sqlite*
+**/.env*
