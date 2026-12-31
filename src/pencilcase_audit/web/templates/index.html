@@ -26,13 +26,13 @@
   </div>
 
   <!-- 页头档案栏 -->
-  <header class="masthead">
+  <header class="masthead" inert>
     <div class="container masthead-inner">
       <div class="brand-block">
-        <div class="brand-eyebrow mono">PENCILCASE AUDIT CENTER · LOCAL DIAGNOSTIC DOSSIER</div>
+        <div class="brand-eyebrow mono">PENCILCASE AUDIT CENTER · WEB EDITION</div>
         <div class="brand-title-row">
           <h1 class="brand-title">{{ app_title }}</h1>
-          <span class="archive-chip mono" id="header-archive-id">PA-LOCAL-READY</span>
+          <span class="archive-chip mono" id="header-archive-id">PA-WEB</span>
         </div>
         <p class="brand-tagline">{{ app_tagline }}</p>
       </div>
@@ -59,8 +59,8 @@
         <button type="button" class="nav-tab active" data-tab="overview">
           <span class="nav-num mono">01</span><span>体检中心</span>
         </button>
-        <button type="button" class="nav-tab" data-tab="scanner">
-          <span class="nav-num mono">02</span><span>本机体检</span>
+        <button type="button" class="nav-tab" data-tab="intake">
+          <span class="nav-num mono">02</span><span>自助填报</span>
         </button>
         <button type="button" class="nav-tab" data-tab="ledger">
           <span class="nav-num mono">03</span><span>文具台账</span>
@@ -76,35 +76,36 @@
     </nav>
   </header>
 
-  <main class="container main-content">
+  <main class="container main-content" inert>
+    <p id="load-status" role="status">正在整理文具盒，请稍候……</p>
     <!-- ==================== VIEW 1: 体检中心 ==================== -->
     <section id="view-overview" class="view-section active" aria-label="体检中心">
       <!-- 首次使用空状态引导 -->
       <div id="overview-onboarding" class="dossier-card onboarding-card hidden">
         <div class="card-header-bar">
           <span class="mono">FIRST-TIME INTAKE · 首次建档引导</span>
-          <span class="tag-chip tag-green">100% 本地离线运行</span>
+          <span class="tag-chip tag-green">浏览器保存 · 无需注册</span>
         </div>
         <div class="onboarding-body">
           <h2>欢迎来到差生文具检测中心</h2>
           <p class="muted">
-            用最严肃的医学体检报告，诊断最不严肃的装备焦虑。你的真实账单仅保存在本地 SQLite 数据库中，绝不上传云端。
+            台账保存在当前浏览器。本站服务器接收填报数据用于计算和导出，处理后不保存。私人备注仅留在浏览器和你的 JSON 备份里。
           </p>
           <div class="onboarding-grid">
             <div class="step-box">
-              <div class="step-no mono">STEP 01</div>
-              <h3>自动体检本机工具</h3>
-              <p>只读扫描常见 IDE、AI 编程助手、知识管理软件与扩展数量，快速盘点装机现状。</p>
-              <button type="button" class="btn btn-primary" data-jump="scanner">立即开始本机体检</button>
+              <div class="step-no mono">OPTION 01</div>
+              <h3>手动登记工具</h3>
+              <p>先从最贵的一项开始。填入工具名、账单和使用次数，看看每次打开它值多少钱。</p>
+              <button type="button" class="btn btn-primary" data-jump="intake">填写第一件文具</button>
             </div>
             <div class="step-box">
-              <div class="step-no mono">STEP 02</div>
+              <div class="step-no mono">OPTION 02</div>
               <h3>批量勾选常用订阅</h3>
               <p>内置 ChatGPT、Claude、Cursor、JetBrains、机械键盘等 30+ 常见装备模板。</p>
               <button type="button" class="btn btn-outline" id="btn-onboard-presets">批量导入常见装备</button>
             </div>
             <div class="step-box">
-              <div class="step-no mono">STEP 03</div>
+              <div class="step-no mono">OPTION 03</div>
               <h3>先看一份社死样本</h3>
               <p>开启隔离的演示体验模式，零成本预览完整诊断报告、处刑榜与小票导出。</p>
               <button type="button" class="btn btn-outline" id="btn-onboard-demo">体验示例诊断报告</button>
@@ -122,7 +123,7 @@
               <div class="hero-score mono" id="ov-score">--</div>
               <div class="hero-score-meta">
                 <div class="hero-rank" id="ov-rank">等待体检</div>
-                <div class="hero-cred muted" id="ov-cred">请登记工具或开始本机体检</div>
+                <div class="hero-cred muted" id="ov-cred">请登记工具</div>
               </div>
               <div class="rubber-stamp" id="ov-stamp">待诊断</div>
             </div>
@@ -130,7 +131,7 @@
               正在准备档案摘要……
             </blockquote>
             <div class="hero-actions">
-              <button type="button" class="btn btn-primary" data-jump="scanner">🔍 开始本机体检</button>
+              <button type="button" class="btn btn-primary" data-jump="intake">＋ 继续填报</button>
               <button type="button" class="btn btn-solid-dark" data-jump="report">📋 查看完整诊断报告</button>
               <button type="button" class="btn btn-outline" id="btn-ov-add-tool">+ 快速添加工具</button>
               <button type="button" class="btn btn-outline" id="btn-ov-presets">⚡ 批量预设</button>
@@ -187,7 +188,7 @@
           <div class="dossier-card">
             <div class="card-header-bar">
               <span>即将续费预警（45天内）</span>
-              <a href="/api/export/renewals.ics" id="link-export-ics" class="inline-link mono">导出 .ics 日历</a>
+              <button type="button" id="link-export-ics" class="inline-link mono">导出 .ics 日历</button>
             </div>
             <div class="card-body" id="ov-renewals-list">
               <p class="muted">暂无近期即将续费的订阅。</p>
@@ -208,101 +209,56 @@
       </div>
     </section>
 
-    <!-- ==================== VIEW 2: 本机体检 ==================== -->
-    <section id="view-scanner" class="view-section" aria-label="本机体检">
-      <div class="dossier-card privacy-pledge">
-        <div class="pledge-title">🛡 只读本机检测 · 隐私与安全红线</div>
-        <div class="pledge-items">
-          <span>✓ 仅检查已知安装目录、系统应用元数据与 PATH 命令</span>
-          <span>✓ 绝不读取密码、API Key、Token、浏览器凭据或笔记正文</span>
-          <span>✓ 不进行全盘递归扫描，无需管理员权限，所有结果仅存本地</span>
-          <span>✓ 安装痕迹 ≠ 已付费订阅，是否录入台账完全由你勾选决定</span>
-        </div>
-      </div>
-
-      <div class="two-col-grid scanner-layout">
-        <!-- 左侧：实时终端体检 -->
+    <!-- ==================== VIEW 2: 自助填报 ==================== -->
+    <section id="view-intake" class="view-section" aria-label="自助填报">
+      <div class="two-col-grid intake">
         <div class="dossier-card">
           <div class="card-header-bar">
-            <span>01 / 本机文具自动体检</span>
-            <span class="mono" id="scan-platform-badge">READY</span>
+            <span>01 / 文具登记单</span><span class="mono" id="intake-count"></span>
           </div>
-          <div class="card-body">
-            <div class="scan-control-row">
-              <button type="button" class="btn btn-primary" id="btn-run-scan">▶ 启动实时本机体检</button>
-              <span class="muted mono" id="scan-last-time">尚未运行</span>
-            </div>
-
-            <!-- 复古临床终端面板 -->
-            <div class="terminal-panel mono" id="scan-terminal" aria-live="polite">
-              <div class="term-line term-dim">$ pencilcase-audit --scan --readonly</div>
-              <div class="term-line">准备就绪。点击「启动实时本机体检」检查您的赛博文具盒……</div>
-            </div>
-
-            <!-- 扫描进度条 -->
-            <div class="scan-progress-wrap hidden" id="scan-progress-wrap">
-              <div class="scan-progress-track">
-                <div class="scan-progress-fill" id="scan-progress-fill" style="width: 0%"></div>
-              </div>
-              <div class="scan-progress-text mono" id="scan-progress-text">0%</div>
-            </div>
-
-            <!-- 扩展插件摘要 -->
-            <div id="scan-extensions-box" class="ext-summary-wrap hidden"></div>
-          </div>
-        </div>
-
-        <!-- 右侧：Git 活跃度检测（可选） -->
-        <div class="dossier-card">
-          <div class="card-header-bar">
-            <span>02 / 本地 Git 活跃度检测（可选）</span>
-            <span class="tag-chip">严格只读</span>
-          </div>
-          <div class="card-body">
-            <p class="muted small-text">
-              输入你希望统计的一个或多个本地 Git 仓库路径（每行一个）。仅执行只读 <code>git log --format=%aI</code> 读取提交时间戳，不读取任何源码或提交正文。
-            </p>
+          <form id="intake-form" class="card-body">
             <div class="form-row">
-              <label for="git-paths-input">本地仓库目录（每行一个路径）</label>
-              <textarea id="git-paths-input" rows="4" class="input mono" placeholder="例如：&#10;C:\Users\Alex\dev\my-project&#10;D:\workspace\side-project"></textarea>
+              <label for="quick-name">你在用什么工具？</label>
+              <input class="input" id="quick-name" maxlength="120" required placeholder="输入任意工具名，或选择下方常用项" />
+              <div id="quick-picks" class="filter-pills"></div>
             </div>
-            <div class="git-toolbar">
-              <div class="segmented-control" id="git-window-switcher">
-                <button type="button" class="seg-btn" data-days="7">近 7 天</button>
-                <button type="button" class="seg-btn active" data-days="30">近 30 天</button>
-                <button type="button" class="seg-btn" data-days="90">近 90 天</button>
-              </div>
-              <div class="git-btn-row">
-                <button type="button" class="btn btn-solid-dark" id="btn-run-git">分析活跃度</button>
-                <button type="button" class="btn btn-outline" id="btn-skip-git">跳过 / 清除</button>
-              </div>
+            <div class="form-grid-2">
+              <label class="form-row">分类<select class="input" id="quick-cat"></select></label>
+              <label class="form-row">计费方式<select class="input" id="quick-cycle"></select></label>
+              <label class="form-row">每期实付（未知可留空）<input class="input mono" id="quick-price" type="number" min="0" step="0.01" placeholder="0.00" /></label>
+              <label class="form-row">币种<select class="input" id="quick-currency"></select></label>
+              <label class="form-row">每周使用次数<input class="input mono" id="quick-uses" type="number" min="0" max="500" step="0.1" required placeholder="吃灰请填 0" /></label>
+              <label class="form-row" id="quick-life-row" hidden>预计寿命（月）<input class="input mono" id="quick-life" type="number" min="1" max="240" value="36" required /></label>
             </div>
-            <div id="git-result-box" class="git-result-box">
-              <div class="muted small-text">尚未执行 Git 活跃度检测。跳过本项不会将您判定为零产出，评分引擎会自动重分配权重。</div>
+            <p class="muted small-text">选择常用项会带入功能标签。可在台账中补充工时、续费日和套餐组。</p>
+            <div class="intake-actions">
+              <button type="submit" class="btn btn-primary">＋ 加入台账</button>
+              <button type="button" class="btn btn-outline" id="intake-presets">批量选择预设</button>
+              <button type="button" class="inline-link" data-jump="ledger">编辑台账 →</button>
             </div>
-          </div>
+          </form>
         </div>
-      </div>
-
-      <!-- 检测结果明细表与导入台账 -->
-      <div class="dossier-card" id="scan-results-card">
-        <div class="card-header-bar">
-          <span>检测结果明细</span>
-          <div class="scan-result-actions">
-            <div class="filter-pills" id="scan-status-filters">
-              <button type="button" class="pill active" data-scan-filter="detected">已检测到</button>
-              <button type="button" class="pill" data-scan-filter="all">全部项目</button>
-              <button type="button" class="pill" data-scan-filter="not_detected">未检测到</button>
-              <button type="button" class="pill" data-scan-filter="unsupported">暂不支持</button>
+        <div class="dossier-card">
+          <div class="card-header-bar"><span>02 / Git 活跃度</span><span class="tag-chip">选填</span></div>
+          <form class="card-body" id="activity-form">
+            <p class="muted small-text">只填汇总数字，无需提供仓库名称、地址或代码。跳过后，其余评分项按比例重新分配权重。</p>
+            <div class="form-grid-2">
+              <label class="form-row">统计区间<select id="activity-window" class="input">
+                <option value="7">近 7 天</option><option value="30" selected>近 30 天</option><option value="90">近 90 天</option>
+              </select></label>
+              <label class="form-row">仓库数量<input id="activity-repos" class="input mono" type="number" min="1" max="10000" required value="1" /></label>
+              <label class="form-row">合计提交次数<input id="activity-commits" class="input mono" type="number" required min="0" max="10000000" placeholder="次" /></label>
+              <label class="form-row">有提交的天数<input id="activity-days" class="input mono" type="number" required min="0" max="90" placeholder="天" /></label>
             </div>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-import-scanned" disabled>
-              将选中项加入个人台账 (<span id="scan-selected-count">0</span>)
-            </button>
-          </div>
-        </div>
-        <div class="card-body">
-          <div id="scan-items-list" class="scan-grid">
-            <p class="muted">请先点击上方「启动实时本机体检」。</p>
+            <div class="intake-actions">
+              <button type="submit" class="btn btn-solid-dark">保存活跃度</button>
+              <button type="button" class="btn btn-outline" id="activity-clear">清除并跳过</button>
+            </div>
+            <p id="activity-summary" class="small-text" aria-live="polite"></p>
+          </form>
+          <div class="intake-result">
+            <div><div class="muted small-text">当前月均订阅</div><strong id="intake-cost" class="mono"></strong></div>
+            <button class="btn btn-primary" type="button" data-jump="report">查看诊断报告 →</button>
           </div>
         </div>
       </div>
@@ -500,7 +456,7 @@
         <div class="dossier-card">
           <div class="card-header-bar">
             <span>隐藏临床成就墙</span>
-            <span class="mono" id="rep-ach-count">0 / 10</span>
+            <span class="mono" id="rep-ach-count">0 / 9</span>
           </div>
           <div class="card-body">
             <div id="rep-achievements" class="ach-grid"></div>
@@ -540,7 +496,7 @@
                 <input type="radio" name="export-variant" value="full" />
                 <div>
                   <strong>完整临床体检报告</strong>
-                  <span class="muted xs-text">包含五维拆解、功能重叠、处刑榜与成就墙的完整长图/档案</span>
+                  <span class="muted xs-text">PNG 展示重点处方与重叠组，HTML 列出全部处方，SVG 为精简版</span>
                 </div>
               </label>
             </div>
@@ -549,15 +505,15 @@
             <div class="checkbox-stack">
               <label class="check-row">
                 <input type="checkbox" id="exp-anonymize" checked />
-                <span>匿名显示（隐藏昵称、系统用户名、本地路径、仓库名与私人备注）</span>
+                <span>隐藏昵称（私人备注始终不导出）</span>
               </label>
               <label class="check-row">
-                <input type="checkbox" id="exp-tool-names" checked />
+                <input type="checkbox" id="exp-tool-names" />
                 <span>展示具体工具名称（取消勾选将替换为「某 AI 订阅 #01」）</span>
               </label>
               <label class="check-row">
-                <input type="checkbox" id="exp-prices" checked />
-                <span>展示单项消费明细（取消勾选将单项金额脱敏为 ¥***）</span>
+                <input type="checkbox" id="exp-prices" />
+                <span>展示单项消费明细（汇总金额始终显示）</span>
               </label>
             </div>
 
@@ -648,7 +604,7 @@
   <footer class="site-footer">
     <div class="container footer-inner mono">
       <span>差生文具检测仪 Pencilcase Audit v{{ version }}</span>
-      <span>100% 本地运行 · 数据保存在本机 SQLite · 仅监听 127.0.0.1</span>
+      <span>浏览器保存 · 服务器仅计算 · 清理站点数据前请导出 JSON</span>
     </div>
   </footer>
 
@@ -768,8 +724,8 @@
         </div>
 
         <div class="form-row">
-          <label for="tf-notes">备注（默认在分享报告中隐藏）</label>
-          <input type="text" id="tf-notes" class="input" placeholder="例如：当时冲动消费的理由…" />
+          <label for="tf-notes">备注（只保存在浏览器和 JSON 备份中）</label>
+          <input type="text" id="tf-notes" maxlength="1000" class="input" placeholder="例如：当时冲动消费的理由…" />
         </div>
 
         <div class="modal-footer">
@@ -788,7 +744,7 @@
         <button type="button" class="modal-close" data-close-modal="modal-presets" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
-        <p class="muted small-text">预设金额仅为参考值，加入台账后可随时修改为你的真实账单或留空。</p>
+        <p class="muted small-text">预设的价格、使用次数和工时均为参考值，加入后请按实际情况修改。</p>
         <div id="presets-container" class="presets-sections"></div>
       </div>
       <div class="modal-footer">
@@ -811,7 +767,7 @@
       <form id="form-settings" class="modal-body">
         <div class="form-row">
           <label for="st-alias">受检者称呼（取消匿名时展示）</label>
-          <input type="text" id="st-alias" class="input" placeholder="匿名装备爱好者" />
+          <input type="text" id="st-alias" maxlength="40" class="input" placeholder="匿名装备爱好者" />
         </div>
 
         <h3 class="settings-sec-title">币种参考汇率（对人民币 CNY）</h3>
@@ -842,7 +798,7 @@
         <button type="button" class="modal-close" data-close-modal="modal-clear" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
-        <p>该操作将永久删除当前台账中的所有订阅与硬件记录（建议先点击「导出 JSON」备份）。</p>
+        <p>该操作将永久删除当前台账中的所有记录、活跃度、设置和历史快照（建议先点击「导出 JSON」备份）。</p>
         <label class="check-row" style="margin-top: 10px;">
           <input type="checkbox" id="clear-confirm-check" />
           <span>我已确认备份，坚持清空全部记录</span>

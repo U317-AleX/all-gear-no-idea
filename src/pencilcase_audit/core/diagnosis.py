@@ -165,6 +165,7 @@ class PrescriptionItem:
     annual_saveable_cny: Decimal
     reason: str
     roast: str
+    suggested_monthly_cny: Optional[Decimal] = None
     is_hardware: bool = False
 
 
@@ -269,6 +270,7 @@ def _diagnose_single_tool(
     action = "keep"
     reason = ""
     annual_saveable = ZERO
+    suggested_monthly = None
 
     if is_recurring and bi.monthly_recurring_cny > ZERO:
         if t.is_irreplaceable:
@@ -287,7 +289,9 @@ def _diagnose_single_tool(
             or (bi.cost_per_use_cny is not None and bi.cost_per_use_cny >= Decimal(str(THRESHOLDS["high_cost_per_use_cny"])))
         ) and not t.is_essential:
             action = "downgrade"
-            annual_saveable = q2(bi.annual_recurring_cny * Decimal("0.5"))
+            # The simulator accepts a monthly target in cents, even for annual plans.
+            suggested_monthly = q2(bi.monthly_recurring_cny / 2)
+            annual_saveable = max(ZERO, bi.annual_recurring_cny - suggested_monthly * 12)
             reason = f"每周使用约 {t.weekly_uses:g} 次，单次成本 {fmt_cny(bi.cost_per_use_cny)}，可尝试降档或切回免费版。"
         elif t.weekly_uses < THRESHOLDS["high_usage_weekly_uses"] and not t.is_essential and t.auto_renew:
             action = "observe"
@@ -299,11 +303,9 @@ def _diagnose_single_tool(
         # 一次性硬件/买断：绝不计入未来退订现金节省
         if (t.status == "idle" or t.weekly_uses < 1.0) and not t.is_essential and not t.is_irreplaceable and bi.purchase_sunk_cny >= Decimal("200"):
             action = "resell"
-            annual_saveable = ZERO
             reason = f"一次性购入（{fmt_cny(bi.purchase_sunk_cny)}）且目前闲置低频，可考虑二手回血（沉没成本不计入退订节省）。"
         elif is_redundant and t.weekly_uses < 1.5 and not t.is_essential and bi.purchase_sunk_cny >= Decimal("200"):
             action = "resell"
-            annual_saveable = ZERO
             reason = f"与 {'、'.join(peers) if peers else '现有主力硬件'} 存在物理或功能重叠，建议挂二手回血。"
         else:
             action = "keep"
@@ -315,7 +317,7 @@ def _diagnose_single_tool(
             reason = "尚未填写实际支付金额，建议补充账单信息后再做退订决策。"
         elif bi.bundled_secondary:
             action = "keep"
-            reason = bi.bundle_note or "属于已有套餐附带权益，无额外扣费。"
+            reason = "属于已有套餐附带权益，无额外扣费。"
         elif bi.config_ratio is not None and bi.config_ratio >= 0.70 and (t.config_hours + t.work_hours) >= 3.0:
             action = "observe"
             reason = f"虽为免费工具，但配置耗时占比高达 {int(bi.config_ratio * 100)}%，小心隐性时间账单。"
@@ -356,6 +358,7 @@ def _diagnose_single_tool(
         annual_saveable_cny=annual_saveable,
         reason=reason,
         roast=roast,
+        suggested_monthly_cny=suggested_monthly,
         is_hardware=is_hardware,
     )
 

@@ -717,143 +717,17 @@ html, body {
   gap: 12px;
 }
 
-/* ==================== 扫描器 & 终端 ==================== */
-.privacy-pledge {
-  background: #f5fbf7;
-  border-color: #a9d1b9;
-  padding: 14px 18px;
-}
-
-.pledge-title {
-  font-weight: 700;
-  color: var(--green);
-  margin-bottom: 6px;
-}
-
-.pledge-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 12px;
-  color: var(--ink-soft);
-}
-
-.scan-control-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-
-.terminal-panel {
-  background: #161a1e;
-  color: #8ce5a9;
-  border: 2px solid #2d333b;
-  padding: 14px 16px;
-  min-height: 175px;
-  max-height: 260px;
-  overflow-y: auto;
-  font-size: 12.5px;
-  line-height: 1.65;
-  border-radius: 2px;
-}
-
-.term-line {
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.term-dim { color: #7e8b96; }
-.term-warn { color: #f4c668; }
-.term-ok { color: #7ef2a6; font-weight: 600; }
-
-.scan-progress-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-}
-
-.scan-progress-track {
-  flex: 1;
-  height: 8px;
-  background: #ded7c9;
-  overflow: hidden;
-}
-
-.scan-progress-fill {
-  height: 100%;
-  background: var(--red);
-  transition: width 0.15s;
-}
-
-.ext-summary-wrap {
-  margin-top: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ext-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 10px;
-  background: var(--bg-alt);
-  border: 1px solid var(--line);
-  font-size: 12.5px;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.git-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  flex-wrap: wrap;
-}
-
-.git-btn-row {
-  display: flex;
-  gap: 8px;
-}
-
-.git-result-box {
-  margin-top: 14px;
-  padding: 12px;
-  background: var(--bg-alt);
-  border: 1px dashed var(--line);
-}
-
-.git-kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.git-kpi-cell {
-  background: var(--bg-card);
-  border: 1px solid var(--line);
-  padding: 8px;
-  text-align: center;
-}
-
-.git-kpi-cell strong {
-  display: block;
-  font-size: 18px;
-}
-
-.scan-result-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
+/* 自助填报 */
+.intake .dossier-card { display: flex; flex-direction: column; }
+.intake .card-body { display: grid; gap: 16px; }
+.intake .form-row, .intake p { margin: 0; }
+.intake .form-row { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.intake [hidden] { display: none; }
+.intake-actions, .intake-result { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.intake-result { padding: 18px; margin-top: auto; border-top: 1px dashed var(--line); background: var(--bg-alt); justify-content: space-between; }
+#intake-cost { font-size: 24px; }
+#activity-summary { color: var(--green); }
+#quick-picks .pill:hover { border-color: var(--red); color: var(--red); }
 
 .filter-pills {
   display: flex;
@@ -875,35 +749,6 @@ html, body {
   background: var(--ink);
   color: #fff;
   border-color: var(--ink);
-}
-
-.scan-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
-}
-
-.scan-item-card {
-  border: 1px solid var(--line);
-  background: var(--bg-alt);
-  padding: 10px 12px;
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-
-.scan-item-card.status-detected {
-  background: var(--bg-card);
-  border-left: 4px solid var(--green);
-}
-
-.scan-item-card.status-unsupported {
-  border-left: 4px solid var(--amber);
-  opacity: 0.85;
-}
-
-.scan-item-card.status-not_detected {
-  opacity: 0.72;
 }
 
 /* ==================== 文具台账表格 ==================== */
@@ -1848,8 +1693,7 @@ html, body {
   .ledger-toolbar,
   .form-grid-2,
   .form-grid-3,
-  .ach-grid,
-  .git-kpi-strip {
+  .ach-grid {
     grid-template-columns: 1fr;
   }
 
@@ -1861,4 +1705,16 @@ html, body {
     position: static;
     margin-top: 12px;
   }
+}
+
+body[aria-busy] { cursor: progress; }
+.toast-container { pointer-events: none; max-width: calc(100vw - 40px); }
+.toast, .rx-title, .rx-roast-text, .tool-name-main, .overlap-member-pill { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .nav-inner { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .nav-tab { padding: 12px 0; justify-content: center; font-size: 12px; }
+  .nav-num, .nav-badge { display: none; }
+  .intake .card-body { grid-template-columns: minmax(0, 1fr); }
+  .intake .form-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .intake .form-row { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 }

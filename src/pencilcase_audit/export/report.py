@@ -25,8 +25,8 @@ ReportVariant = Literal["receipt", "full"]
 class ExportOptions:
     variant: ReportVariant = "receipt"
     anonymize: bool = True
-    include_tool_names: bool = True
-    include_price_details: bool = True
+    include_tool_names: bool = False
+    include_price_details: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +142,7 @@ def _load_font(size: int, bold: bool = False, mono: bool = False) -> ImageFont.F
 
     if path:
         try:
-            return ImageFont.truetype(path, size=size)
+            return ImageFont.truetype(path, size=size, index=2 if "NotoSansCJK-" in path else 0)
         except Exception:
             pass
     return ImageFont.load_default()
@@ -964,7 +964,7 @@ def render_report_html(report: AuditReport, options: Optional[ExportOptions] = N
     * {{ box-sizing: border-box; }}
     body {{ margin:0; padding:32px 16px; background:var(--bg); color:var(--ink); font-family:"Noto Sans SC","Microsoft YaHei","PingFang SC",sans-serif; line-height:1.6; }}
     .mono {{ font-family:"Cascadia Mono","Consolas","SFMono-Regular",monospace; font-variant-numeric:tabular-nums; }}
-    .sheet {{ max-width:{max_w}; margin:0 auto; background:var(--paper); border:1px solid var(--line); padding:36px 34px; box-shadow:0 12px 32px rgba(27,29,31,.08); position:relative; }}
+    .sheet {{ overflow-wrap:anywhere; max-width:{max_w}; margin:0 auto; background:var(--paper); border:1px solid var(--line); padding:36px 34px; box-shadow:0 12px 32px rgba(27,29,31,.08); position:relative; }}
     .topbar {{ height:6px; background:var(--red); margin-bottom:20px; }}
     header {{ text-align:center; border-bottom:2px solid var(--ink); padding-bottom:16px; }}
     header h1 {{ margin:0; font-size:28px; letter-spacing:3px; font-family:"Noto Serif SC","Songti SC","SimSun",serif; }}

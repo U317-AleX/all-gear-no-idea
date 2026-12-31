@@ -12,13 +12,12 @@
     roastLevel: "normal",
     bootstrap: null,
     tools: [],
-    toolsSummary: null,
     report: null,
-    scanSnapshot: null,
-    scanFilter: "detected",
-    selectedScanKeys: new Set(),
-    gitSnapshot: null,
-    gitWindowDays: 30,
+    ledger: null,
+    catalog: null,
+    demoLedger: null,
+    revision: null,
+    busy: false,
     rxFilter: "all",
     simActions: {}, // { [toolId]: { action: 'keep'|'cancel'|'downgrade'|'resell', target_monthly_cny?: string } }
     simResult: null,
@@ -42,34 +41,134 @@
   function fmtMoney(val, symbol = "¥") {
     if (val === null || val === undefined || val === "") return "待补充";
     const num = Number(val);
-    if (Number.isNaN(num)) return String(val);
+    if (Number.isNaN(num)) return "—";
     return `${symbol}${num.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
 
-  function apiUrl(path, params = {}) {
-    const u = new URL(path, window.location.origin);
-    if (state.demo) u.searchParams.set("demo", "true");
-    Object.entries(params).forEach(([k, v]) => {
-      if (v !== undefined && v !== null && v !== "") u.searchParams.set(k, String(v));
-    });
-    return u.toString();
+  const storageKey = "pencilcase-audit.web.v1";
+
+  // Never include private notes in a server request, including exports.
+  function forServer(ledger) {
+    return {
+      ...ledger,
+      tools: ledger.tools.map(({notes, ...fields}) => fields),
+    };
   }
 
-  async function apiFetch(path, options = {}, params = {}) {
-    const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
-    if (state.demo) headers["X-Demo-Mode"] = "1";
-    const res = await fetch(apiUrl(path, params), Object.assign({}, options, { headers }));
+  async function request(path, data, download = false) {
+    const res = await fetch(path, data === undefined ? {} : {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(data),
+    });
     if (!res.ok) {
-      let detail = `请求失败 (${res.status})`;
-      try {
-        const err = await res.json();
-        if (err && err.detail) {
-          detail = typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail);
-        }
-      } catch (_) {}
-      throw new Error(detail);
+      const {detail} = await res.json().catch(() => ({}));
+      const reason = Array.isArray(detail) ? detail[0]?.msg : detail;
+      throw new Error(reason || "请求失败，请检查网络或稍后重试");
     }
-    return res.json();
+    return download ? res.blob() : res.json();
+  }
+
+  function saveFile(blob, filename) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  }
+
+  function normalizeBackup(data) {
+    if (data?.tools?.length > 200) throw new Error("每份台账最多支持 200 件工具");
+    if (!Array.isArray(data?.tools)) throw new Error("备份缺少 tools 列表");
+    if (data.tools.some(t => !t || typeof t.name !== "string" ||
+        (t.notes != null && (typeof t.notes !== "string" || t.notes.length > 1000)))) {
+      throw new Error("请检查工具名称和备注（最多 1000 字）");
+    }
+    return {
+      tools: data.tools, settings: data.settings ?? {},
+      history: data.history ?? [], activity: data.activity ?? null,
+    };
+  }
+
+  // Validate the candidate before committing it. Retain the old UI and backup on failure.
+  async function loadLedger(data, demo, persist) {
+    if (state.busy) throw new Error("正在处理上次填报，请稍候");
+    state.busy = true;
+    document.body.setAttribute("aria-busy", "true");
+    try {
+      const draft = normalizeBackup(data);
+      const {report, settings} = await request("/api/report", forServer(draft));
+      const tools = report.billing.items.map(({tool: {id, created_at, updated_at, ...t}}) => ({
+        ...t, notes: draft.tools[id - 1].notes || "",
+      }));
+      const next = {tools, settings, history: report.history, activity: draft.activity};
+      if (demo) {
+        state.demoLedger = next;
+      } else if (persist) {
+        if (localStorage.getItem(storageKey) !== state.revision) {
+          throw new Error("另一页面已更新台账，请刷新页面再编辑");
+        }
+        const serialized = JSON.stringify(next);
+        localStorage.setItem(storageKey, serialized);
+        state.revision = serialized;
+      }
+      state.demo = demo;
+      state.ledger = next;
+      state.bootstrap = {
+        ...state.catalog, settings,
+        categories: {...state.catalog.categories, ...settings.custom_categories},
+      };
+      state.roastLevel = settings.roast_level;
+      state.report = report;
+      state.simActions = {};
+      state.tools = report.billing.items.map(bi => ({
+        ...tools[bi.tool.id - 1], id: bi.tool.id, computed: bi,
+      }));
+      populateCategorySelects();
+      updateDemoUI();
+      renderHeader();
+      renderOverview();
+      renderIntake();
+      renderLedger();
+      renderReport();
+      renderSimulatorList();
+      if (state.tab === "simulator") runSimulation();
+    } finally {
+      state.busy = false;
+      document.body.removeAttribute("aria-busy");
+    }
+  }
+
+  function updateLedger(patch) {
+    return loadLedger({...state.ledger, ...patch}, state.demo, true);
+  }
+
+  function addTools(tools) {
+    return updateLedger({tools: [...state.ledger.tools, ...tools]});
+  }
+
+  function editTool(id, patch) {
+    const tools = state.ledger.tools.slice();
+    tools[id - 1] = {...tools[id - 1], ...patch};
+    return updateLedger({tools});
+  }
+
+  async function switchMode(demo, reset = false) {
+    let next;
+    if (demo) {
+      next = reset ? state.catalog.demo : state.demoLedger || state.catalog.demo;
+    } else {
+      state.revision = localStorage.getItem(storageKey);
+      next = state.revision ? JSON.parse(state.revision) : {tools: []};
+    }
+    delete $("#activity-form").dataset.dirty;
+    await loadLedger(next, demo, false);
+    $("#intake-form").reset();
+    $("#quick-cat").value = "other";
+    syncQuickCycle();
+    $("#ledger-search").value = "";
+    $("#ledger-cat-filter").value = $("#ledger-status-filter").value = "all";
+    renderLedger();
   }
 
   function showToast(msg, isError = false) {
@@ -125,62 +224,26 @@
     btn.textContent = state.demo ? "退出演示模式" : "进入演示体验";
     btn.classList.toggle("btn-primary", state.demo);
     btn.classList.toggle("btn-outline", !state.demo);
-    $("#link-export-ics").href = apiUrl("/api/export/renewals.ics");
   }
 
-  async function refreshAll(saveSnapshot = false) {
-    try {
-      const [boot, toolsRes, reportRes, scanRes, gitRes] = await Promise.all([
-        apiFetch("/api/bootstrap"),
-        apiFetch("/api/tools", {}, {
-          category: $("#ledger-cat-filter")?.value || "all",
-          status: $("#ledger-status-filter")?.value || "all",
-          search: $("#ledger-search")?.value || "",
-          sort_by: $("#ledger-sort")?.value || "recent",
-        }),
-        apiFetch("/api/report", {}, { roast_level: state.roastLevel, save_snapshot: saveSnapshot }),
-        apiFetch("/api/scan/latest"),
-        apiFetch("/api/git/latest"),
-      ]);
-
-      state.bootstrap = boot;
-      state.tools = toolsRes.items || [];
-      state.toolsSummary = toolsRes.summary || {};
-      state.report = reportRes;
-      state.scanSnapshot = scanRes.snapshot || null;
-      state.gitSnapshot = gitRes.snapshot || null;
-
-      populateCategorySelects();
-      updateDemoUI();
-      renderHeader();
-      renderOverview();
-      renderLedger();
-      renderReport();
-      renderScanResults();
-      renderGitResult();
-      renderSimulatorList();
-      if (state.tab === "simulator") {
-        await runSimulation();
-      }
-    } catch (err) {
-      showToast(err.message || "加载数据失败", true);
-    }
-  }
-
-  async function refreshLedgerOnly() {
-    try {
-      const toolsRes = await apiFetch("/api/tools", {}, {
-        category: $("#ledger-cat-filter").value,
-        status: $("#ledger-status-filter").value,
-        search: $("#ledger-search").value,
-        sort_by: $("#ledger-sort").value,
-      });
-      state.tools = toolsRes.items || [];
-      state.toolsSummary = toolsRes.summary || {};
-      renderLedger();
-    } catch (err) {
-      showToast(err.message, true);
-    }
+  function visibleTools() {
+    const category = $("#ledger-cat-filter").value;
+    const status = $("#ledger-status-filter").value;
+    const search = $("#ledger-search").value.trim().toLowerCase();
+    const price = t => Number(t.computed.amortized_monthly_cny);
+    const cpu = t => Number(t.computed.cost_per_use_cny ?? (price(t) ? Infinity : 0));
+    const orders = {
+      recent: (a, b) => b.id - a.id,
+      cost_desc: (a, b) => price(b) - price(a),
+      cpu_desc: (a, b) => cpu(b) - cpu(a),
+      uses_asc: (a, b) => a.weekly_uses - b.weekly_uses,
+      renewal_asc: (a, b) => (a.next_renewal_date || "9999").localeCompare(b.next_renewal_date || "9999"),
+    };
+    return state.tools.filter(t =>
+      (category === "all" || t.category === category) &&
+      (status === "all" || t.status === status) &&
+      [t.name, t.notes, t.bundle_group, ...t.tags].join(" ").toLowerCase().includes(search)
+    ).sort(orders[$("#ledger-sort").value]);
   }
 
   function populateCategorySelects() {
@@ -242,7 +305,7 @@
 
     const firstEq = (rep.equivalents || []).find((e) => e.count > 0);
     $("#ov-eq-hint").textContent = firstEq
-      ? `约等于 ${firstEq.emoji} ${firstEq.count} ${firstEq.label}`
+      ? `约等于 ${esc(firstEq.emoji)} ${firstEq.count} ${firstEq.label}`
       : "账单健康，暂无明显浪费";
 
     // 配置 vs 干活条
@@ -295,250 +358,100 @@
   }
 
   // --------------------------------------------------------------------------
-  // VIEW 2: 本机体检 & Git 活跃度
-  // --------------------------------------------------------------------------
-  function appendTerminalLine(text, cls = "") {
-    const term = $("#scan-terminal");
-    const div = document.createElement("div");
-    div.className = `term-line ${cls}`;
-    div.textContent = text;
-    term.appendChild(div);
-    term.scrollTop = term.scrollHeight;
+  // VIEW 2: 自助填报
+  function renderIntake() {
+    const category = $("#quick-cat");
+    const previous = category.value;
+    category.innerHTML = $("#tf-category").innerHTML;
+    category.value = state.bootstrap.categories[previous] ? previous : "other";
+    $("#intake-count").textContent = "在册 " + state.tools.length + " / 200";
+    $("#intake-cost").textContent = fmtMoney(state.report.billing.monthly_recurring_cny);
+    const a = state.ledger.activity;
+    // Keep an unfinished activity draft when another tool is added.
+    if ($("#activity-form").dataset.dirty && state.activitySource === JSON.stringify(a)) return;
+    delete $("#activity-form").dataset.dirty;
+    state.activitySource = JSON.stringify(a);
+    $("#activity-window").value = a?.window_days ?? 30;
+    $("#activity-repos").value = a?.repo_count ?? 1;
+    $("#activity-commits").value = a?.total_commits ?? "";
+    $("#activity-days").value = a?.active_days ?? "";
+    $("#activity-summary").textContent = a
+      ? "已计入评分 · 近 " + a.window_days + " 天，" + a.active_days + " 天活跃，共 " + a.total_commits + " 次提交"
+      : "未填写 · 当前评分已跳过 Git 活跃度";
+    $("#activity-clear").disabled = !a;
   }
 
-  async function startLocalScan() {
-    const btn = $("#btn-run-scan");
-    btn.disabled = true;
-    const term = $("#scan-terminal");
-    term.innerHTML = "";
-    appendTerminalLine("$ pencilcase-audit --scan --readonly", "term-dim");
-    appendTerminalLine("正在检查您的赛博文具盒……", "term-warn");
+  function syncQuickCycle() {
+    const cycle = $("#quick-cycle").value;
+    $("#quick-price").disabled = cycle === "free";
+    $("#quick-life-row").hidden = cycle !== "one_time";
+    $("#quick-life").disabled = cycle !== "one_time";
+  }
 
-    const progWrap = $("#scan-progress-wrap");
-    const progFill = $("#scan-progress-fill");
-    const progText = $("#scan-progress-text");
-    progWrap.classList.remove("hidden");
-    progFill.style.width = "5%";
-    progText.textContent = "准备中";
+  function bindIntake() {
+    $("#quick-cycle").innerHTML = $("#tf-cycle").innerHTML;
+    $("#quick-currency").innerHTML = $("#tf-currency").innerHTML;
+    $("#intake-presets").addEventListener("click", openPresetsModal);
+    $("#quick-cycle").addEventListener("change", syncQuickCycle);
+    const picks = $("#quick-picks");
+    for (const preset of state.catalog.presets.filter(p =>
+      ["ChatGPT Plus", "Claude Pro", "Cursor Pro", "VS Code", "机械键盘"].includes(p.name))) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill";
+      btn.textContent = preset.name;
+      btn.onclick = () => {
+        $("#quick-name").value = preset.name;
+        $("#quick-cat").value = preset.category;
+        $("#quick-cycle").value = preset.billing_cycle;
+        $("#quick-currency").value = preset.currency || "CNY";
+        $("#quick-price").value = "";
+        syncQuickCycle();
+        $("#quick-uses").value = "";
+        $("#quick-price").disabled ? $("#quick-uses").focus() : $("#quick-price").focus();
+      };
+      picks.appendChild(btn);
+    }
 
-    const finishScan = (snapshot) => {
-      state.scanSnapshot = snapshot;
-      state.selectedScanKeys.clear();
-      (snapshot.items || []).forEach((it) => {
-        if (it.status === "detected") state.selectedScanKeys.add(it.key);
-      });
-      progFill.style.width = "100%";
-      progText.textContent = "100%";
-      appendTerminalLine("----------------------------------------", "term-dim");
-      (snapshot.summary_lines || []).forEach((ln) => appendTerminalLine(`✓ ${ln}`, "term-ok"));
-      appendTerminalLine("", "");
-      appendTerminalLine(`初步诊断：${snapshot.diagnosis_line}`, "term-warn");
-      btn.disabled = false;
-      renderScanResults();
-      refreshAll();
-      showToast(`本机体检完成：检测到 ${snapshot.total_detected} 项本地工具`);
+    $("#intake-form").onsubmit = async e => {
+      e.preventDefault();
+      const name = $("#quick-name").value.trim();
+      const preset = state.catalog.presets.find(p => p.name.toLowerCase() === name.toLowerCase());
+      await addTools([{
+        name, category: $("#quick-cat").value,
+        billing_cycle: $("#quick-cycle").value, amount: $("#quick-price").value || null,
+        currency: $("#quick-currency").value, weekly_uses: Number($("#quick-uses").value),
+        expected_lifespan_months: Number($("#quick-life").value) || 36,
+        tags: preset?.tags || [],
+      }]);
+      $("#intake-form").reset();
+      $("#quick-cat").value = "other";
+      syncQuickCycle();
+      $("#quick-name").focus();
+      showToast("已登记「" + name + "」，可以继续填写下一件");
     };
-
-    if (typeof EventSource !== "undefined") {
-      try {
-        const es = new EventSource(apiUrl("/api/scan/stream"));
-        es.onmessage = (ev) => {
-          const msg = JSON.parse(ev.data);
-          if (msg.type === "progress") {
-            const pct = Math.min(99, Math.round((msg.current / Math.max(msg.total, 1)) * 100));
-            progFill.style.width = `${pct}%`;
-            progText.textContent = `${pct}% (${msg.current}/${msg.total})`;
-            appendTerminalLine(`[${String(msg.current).padStart(2, "0")}/${msg.total}] ${msg.message}`, "term-dim");
-          } else if (msg.type === "complete") {
-            es.close();
-            finishScan(msg.snapshot);
-          } else if (msg.type === "error") {
-            es.close();
-            btn.disabled = false;
-            showToast(`扫描异常：${msg.message}`, true);
-          }
-        };
-        es.onerror = async () => {
-          es.close();
-          try {
-            const res = await apiFetch("/api/scan/run", { method: "POST" });
-            finishScan(res.snapshot);
-          } catch (err) {
-            btn.disabled = false;
-            showToast(err.message, true);
-          }
-        };
-        return;
-      } catch (_) {}
-    }
-
-    try {
-      const res = await apiFetch("/api/scan/run", { method: "POST" });
-      finishScan(res.snapshot);
-    } catch (err) {
-      btn.disabled = false;
-      showToast(err.message, true);
-    }
-  }
-
-  function renderScanResults() {
-    const snap = state.scanSnapshot;
-    if (!snap) return;
-
-    $("#scan-platform-badge").textContent = `${snap.platform} · ${snap.total_detected} 项检出`;
-    $("#scan-last-time").textContent = `上次体检：${snap.scanned_at.replace("T", " ").slice(0, 19)}`;
-
-    // 扩展插件区
-    const extBox = $("#scan-extensions-box");
-    const exts = snap.extensions || [];
-    if (exts.length) {
-      extBox.classList.remove("hidden");
-      extBox.innerHTML = exts.map((e) => {
-        const aiText = e.ai_extensions && e.ai_extensions.length
-          ? `含 AI 插件：${e.ai_extensions.join("、")}`
-          : e.note;
-        const badge = e.status === "detected"
-          ? `<span class="tag-chip tag-green mono">${e.total_count} 个扩展</span>`
-          : `<span class="tag-chip">${e.status === "not_detected" ? "未检测到" : "跳过"}</span>`;
-        return `<div class="ext-row"><div><strong>${esc(e.editor)} 扩展</strong> <span class="muted xs-text">${esc(aiText)}</span></div>${badge}</div>`;
-      }).join("");
-    }
-
-    const items = snap.items || [];
-    const filtered = items.filter((it) => state.scanFilter === "all" || it.status === state.scanFilter);
-    const container = $("#scan-items-list");
-
-    const statusBadgeMap = {
-      detected: `<span class="tag-chip tag-green">已检测到</span>`,
-      not_detected: `<span class="tag-chip">未检测到</span>`,
-      unsupported: `<span class="tag-chip tag-amber">暂不支持</span>`,
-      error: `<span class="tag-chip tag-red">检测失败</span>`,
+    $("#activity-form").oninput = e => { e.currentTarget.dataset.dirty = "1"; };
+    $("#activity-form").onsubmit = async e => {
+      e.preventDefault();
+      await updateLedger({activity: {
+        window_days: Number($("#activity-window").value),
+        repo_count: Number($("#activity-repos").value),
+        total_commits: Number($("#activity-commits").value),
+        active_days: Number($("#activity-days").value),
+      }});
+      showToast("活跃度已保存，报告已重新计算");
     };
-
-    if (!filtered.length) {
-      container.innerHTML = `<p class="muted">当前筛选状态下没有检测条目。</p>`;
-    } else {
-      container.innerHTML = filtered.map((it) => {
-        const checked = state.selectedScanKeys.has(it.key) ? "checked" : "";
-        const canSelect = it.status === "detected";
-        return `
-          <label class="scan-item-card status-${esc(it.status)}">
-            <input type="checkbox" class="scan-pick-cb" data-key="${esc(it.key)}" ${checked} ${canSelect ? "" : "disabled"} />
-            <div style="flex:1;min-width:0">
-              <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
-                <strong>${esc(it.name)}</strong>
-                ${statusBadgeMap[it.status] || ""}
-              </div>
-              <div class="muted xs-text" style="margin-top:3px">${esc(catLabel(it.category))}${it.version ? ` · <span class="mono">${esc(it.version)}</span>` : ""}</div>
-              <div class="muted xs-text" style="margin-top:2px">${esc(it.evidence)}</div>
-            </div>
-          </label>
-        `;
-      }).join("");
-    }
-
-    updateScanSelectionCounter();
+    $("#activity-clear").onclick = () => {
+      delete $("#activity-form").dataset.dirty;
+      return updateLedger({activity: null});
+    };
   }
 
-  function updateScanSelectionCounter() {
-    const count = state.selectedScanKeys.size;
-    $("#scan-selected-count").textContent = String(count);
-    $("#btn-import-scanned").disabled = count === 0;
-  }
-
-  async function importSelectedScannedTools() {
-    if (!state.scanSnapshot || state.selectedScanKeys.size === 0) return;
-    const picked = (state.scanSnapshot.items || []).filter((it) => state.selectedScanKeys.has(it.key));
-    try {
-      const res = await apiFetch("/api/scan/import", {
-        method: "POST",
-        body: JSON.stringify({
-          items: picked.map((it) => ({
-            key: it.key,
-            name: it.name,
-            category: it.category,
-            suggested_preset_id: it.suggested_preset_id,
-            tags: it.tags,
-          })),
-        }),
-      });
-      const skipMsg = res.skipped_duplicates.length ? `（跳过重复 ${res.skipped_duplicates.length} 项）` : "";
-      showToast(`已导入 ${res.created_count} 项工具至个人台账${skipMsg}`);
-      await refreshAll();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  }
-
-  async function runGitAnalysis() {
-    const raw = $("#git-paths-input").value || "";
-    const paths = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-    if (!paths.length) {
-      showToast("请先输入至少一个本地 Git 仓库目录路径", true);
-      return;
-    }
-    try {
-      const res = await apiFetch("/api/git/analyze", {
-        method: "POST",
-        body: JSON.stringify({ paths, window_days: state.gitWindowDays }),
-      });
-      state.gitSnapshot = res.snapshot;
-      renderGitResult();
-      await refreshAll();
-      showToast(`Git 活跃度分析完成：近 ${res.snapshot.window_days} 天共 ${res.snapshot.total_commits} 次提交`);
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  }
-
-  async function skipGitAnalysis() {
-    try {
-      await apiFetch("/api/git", { method: "DELETE" });
-      state.gitSnapshot = null;
-      $("#git-paths-input").value = "";
-      renderGitResult();
-      await refreshAll();
-      showToast("已跳过 Git 活跃度检测，评分权重已自动重分配");
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  }
-
-  function renderGitResult() {
-    const box = $("#git-result-box");
-    const snap = state.gitSnapshot;
-    if (!snap || snap.repo_count === 0) {
-      box.innerHTML = `<div class="muted small-text">尚未提供 Git 仓库数据。跳过此模块完全不影响其余评估，也不会将您判定为零产出。</div>`;
-      return;
-    }
-
-    if (!snap.git_available) {
-      box.innerHTML = `<div class="tag-chip tag-amber">未检测到 Git 命令</div><p class="small-text" style="margin:6px 0 0">${esc(snap.note)}</p>`;
-      return;
-    }
-
-    const reposHtml = (snap.repos || []).map((r) => {
-      const cls = r.status === "ok" ? "tag-green" : r.status === "empty" ? "tag-amber" : "tag-red";
-      return `<div class="renewal-row"><span><strong>${esc(r.label)}</strong></span><span class="tag-chip ${cls} mono">${esc(r.message || r.status)}</span></div>`;
-    }).join("");
-
-    box.innerHTML = `
-      <div class="git-kpi-strip mono">
-        <div class="git-kpi-cell"><span class="muted xs-text">近 ${snap.window_days} 天提交</span><strong>${snap.total_commits}</strong></div>
-        <div class="git-kpi-cell"><span class="muted xs-text">活跃天数</span><strong>${snap.active_days} 天</strong></div>
-        <div class="git-kpi-cell"><span class="muted xs-text">日均提交</span><strong>${snap.avg_commits_per_day}</strong></div>
-        <div class="git-kpi-cell"><span class="muted xs-text">最长连续</span><strong>${snap.longest_streak_days} 天</strong></div>
-      </div>
-      ${reposHtml}
-      <div class="muted xs-text" style="margin-top:6px">${esc(snap.note)}</div>
-    `;
-  }
-
-  // --------------------------------------------------------------------------
   // VIEW 3: 文具台账
   // --------------------------------------------------------------------------
   function renderLedger() {
-    const sum = state.toolsSummary || {};
+    const sum = state.report.billing;
+    const rows = visibleTools();
     $("#ls-active").textContent = String(sum.active_tool_count || 0);
     $("#ls-idle").textContent = String(sum.idle_tool_count || 0);
     $("#ls-monthly").textContent = fmtMoney(sum.monthly_recurring_cny || 0);
@@ -547,20 +460,20 @@
 
     const tbody = $("#ledger-tbody");
     const emptyEl = $("#ledger-empty");
-    if (!state.tools.length) {
+    if (!rows.length) {
       tbody.innerHTML = "";
       emptyEl.classList.remove("hidden");
       return;
     }
     emptyEl.classList.add("hidden");
 
-    tbody.innerHTML = state.tools.map((t) => {
+    tbody.innerHTML = rows.map((t) => {
       const c = t.computed || {};
       const nativeTxt = t.billing_cycle === "free"
         ? "免费"
         : (t.amount ? `${currencySymbol(t.currency)}${t.amount} (${cycleLabel(t.billing_cycle)})` : `金额未填 (${cycleLabel(t.billing_cycle)})`);
 
-      const costMain = t.billing_cycle === "one_time"
+      const costMain = c.is_price_unknown ? "待补充" : t.billing_cycle === "one_time"
         ? `${fmtMoney(c.amortized_monthly_cny)}/月摊`
         : `${fmtMoney(c.monthly_recurring_cny)}/月`;
 
@@ -906,7 +819,7 @@
       <div class="rcpt-center">
         <div class="xs-text muted">年度预计可节省</div>
         <div class="mono text-green" style="font-size:24px;font-weight:700;margin:2px 0">${fmtMoney(rep.annual_saveable_cny)}</div>
-        ${firstEq ? `<div class="xs-text">相当于 ${firstEq.emoji} ${firstEq.count} ${esc(firstEq.label)}</div>` : ""}
+        ${firstEq ? `<div class="xs-text">相当于 ${esc(firstEq.emoji)} ${firstEq.count} ${esc(firstEq.label)}</div>` : ""}
       </div>
       <div class="rcpt-dash"></div>
       <div class="rcpt-center xs-text muted">建议三个月后复查</div>
@@ -915,26 +828,19 @@
     `;
   }
 
-  function triggerReportExport(fmt) {
+  async function triggerReportExport(fmt) {
     const variant = document.querySelector('input[name="export-variant"]:checked')?.value || "receipt";
-    const url = apiUrl("/api/export/report", {
-      format: fmt,
-      variant,
+    const params = new URLSearchParams({
+      format: fmt, variant,
       anonymize: $("#exp-anonymize").checked,
       include_tool_names: $("#exp-tool-names").checked,
       include_price_details: $("#exp-prices").checked,
-      roast_level: state.roastLevel,
     });
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    showToast(`正在生成并下载 ${fmt.toUpperCase()} 报告……`);
+    showToast("正在生成 " + fmt.toUpperCase() + " 报告……");
+    const blob = await request("/api/export/report?" + params, forServer(state.ledger), true);
+    saveFile(blob, "pencilcase-" + variant + "-" + state.report.archive_id + "." + fmt);
   }
 
-  // --------------------------------------------------------------------------
   // VIEW 5: 省钱模拟器
   // --------------------------------------------------------------------------
   function renderSimulatorList() {
@@ -973,7 +879,7 @@
                 <button type="button" class="seg-btn sim-act-btn ${cur.action === "downgrade" ? "active" : ""}" data-id="${t.id}" data-act="downgrade">降档</button>
                 <button type="button" class="seg-btn sim-act-btn ${cur.action === "cancel" ? "active" : ""}" data-id="${t.id}" data-act="cancel">退订</button>
               </div>
-              <input type="number" min="0" step="1" class="input mono sim-target-input ${cur.action === "downgrade" ? "" : "hidden"}"
+              <input type="number" min="0" step="0.01" class="input mono sim-target-input ${cur.action === "downgrade" ? "" : "hidden"}"
                 data-target-id="${t.id}" value="${esc(cur.target_monthly_cny ?? "0")}" placeholder="降后月费¥" title="降档后的目标月费（人民币）" />
             </div>
           </div>
@@ -1003,17 +909,18 @@
     }
   }
 
+  let simulationNumber = 0;
   async function runSimulation() {
+    const current = ++simulationNumber;
+    const ledger = state.ledger;
     const actions = Object.entries(state.simActions).map(([id, cfg]) => ({
       tool_id: Number(id),
       action: cfg.action,
       target_monthly_cny: cfg.action === "downgrade" ? String(cfg.target_monthly_cny ?? "0") : null,
     }));
     try {
-      const res = await apiFetch("/api/savings/simulate", {
-        method: "POST",
-        body: JSON.stringify({ actions, roast_level: state.roastLevel }),
-      });
+      const res = await request("/api/savings/simulate", {actions, ledger: forServer(ledger)});
+      if (current !== simulationNumber || state.ledger !== ledger) return;
       state.simResult = res;
       renderSimulationResult(res);
     } catch (err) {
@@ -1087,7 +994,7 @@
     const ch = parseFloat($("#tf-config-h").value) || 0;
     const wh = parseFloat($("#tf-work-h").value) || 0;
     const total = ch + wh;
-    const pct = total > 0 ? Math.round((ch / total) * 100) : 0;
+    const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((ch / total) * 100))) : 0;
     $("#tf-ratio-slider").value = String(pct);
     renderRatioSliderVisual(pct);
   }
@@ -1123,6 +1030,7 @@
       $("#tf-config-h").value = "1.5";
       $("#tf-work-h").value = "3.5";
     }
+    $("#tf-amount").disabled = $("#tf-cycle").value === "free";
     syncHoursToSlider();
     openModal("modal-tool");
   }
@@ -1154,14 +1062,13 @@
 
     try {
       if (id) {
-        await apiFetch(`/api/tools/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+        await editTool(Number(id), payload);
         showToast(`已更新「${payload.name}」`);
       } else {
-        await apiFetch("/api/tools", { method: "POST", body: JSON.stringify(payload) });
+        await addTools([payload]);
         showToast(`已登记「${payload.name}」`);
       }
       closeModal("modal-tool");
-      await refreshAll();
     } catch (err) {
       showToast(err.message, true);
     }
@@ -1261,9 +1168,8 @@
       custom_categories: customCats,
     };
     try {
-      await apiFetch("/api/settings", { method: "PUT", body: JSON.stringify(nextSettings) });
+      await updateLedger({settings: nextSettings});
       closeModal("modal-settings");
-      await refreshAll();
       showToast("参数设置已保存，全部账单与报告已实时重算");
     } catch (err) {
       showToast(err.message, true);
@@ -1289,96 +1195,61 @@
     // 毒舌档位切换
     $$("#roast-switcher .seg-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        state.roastLevel = btn.dataset.roast;
-        if (state.bootstrap && state.bootstrap.settings) {
-          const updated = Object.assign({}, state.bootstrap.settings, { roast_level: state.roastLevel });
-          await apiFetch("/api/settings", { method: "PUT", body: JSON.stringify(updated) }).catch(() => {});
-        }
-        await refreshAll();
-        showToast(`已切换至${btn.textContent}模式`);
+        await updateLedger({settings: {...state.ledger.settings, roast_level: btn.dataset.roast}});
+        showToast("已切换至" + btn.textContent + "模式");
       });
     });
 
-    // 演示模式切换与重置
-    const toggleDemo = async () => {
-      state.demo = !state.demo;
-      state.simActions = {};
-      await refreshAll();
-      showToast(state.demo ? "已进入演示体验模式（与真实数据完全隔离）" : "已返回你的真实个人台账");
-    };
+    const toggleDemo = () => switchMode(!state.demo);
     $("#btn-toggle-demo").addEventListener("click", toggleDemo);
     $("#btn-exit-demo").addEventListener("click", toggleDemo);
-    $("#btn-onboard-demo").addEventListener("click", async () => {
-      state.demo = true;
-      state.simActions = {};
-      await refreshAll();
+    $("#btn-onboard-demo").onclick = async () => {
+      await switchMode(true);
       switchTab("report");
-      showToast("已开启演示体验模式，欢迎围观示例诊断报告！");
-    });
-    $("#btn-reset-demo").addEventListener("click", async () => {
-      await apiFetch("/api/demo/reset", { method: "POST" });
-      state.simActions = {};
-      await refreshAll();
-      showToast("演示数据已恢复至初始状态");
-    });
+    };
+    $("#btn-reset-demo").onclick = () => switchMode(true, true);
+    $("#link-export-ics").onclick = async () => {
+      const blob = await request("/api/export/renewals.ics", forServer(state.ledger), true);
+      saveFile(blob, "pencilcase-renewals.ics");
+    };
 
     // 体检中心快捷按钮
     $("#btn-ov-add-tool").addEventListener("click", () => openToolModal(null));
     $("#btn-ov-presets").addEventListener("click", openPresetsModal);
     $("#btn-onboard-presets").addEventListener("click", openPresetsModal);
 
-    // 扫描器与 Git 活跃度
-    $("#btn-run-scan").addEventListener("click", startLocalScan);
-    $$("#scan-status-filters .pill").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.scanFilter = btn.dataset.scanFilter;
-        $$("#scan-status-filters .pill").forEach((b) => b.classList.toggle("active", b === btn));
-        renderScanResults();
-      });
-    });
-    $("#scan-items-list").addEventListener("change", (e) => {
-      const cb = e.target.closest(".scan-pick-cb");
-      if (!cb) return;
-      if (cb.checked) state.selectedScanKeys.add(cb.dataset.key);
-      else state.selectedScanKeys.delete(cb.dataset.key);
-      updateScanSelectionCounter();
-    });
-    $("#btn-import-scanned").addEventListener("click", importSelectedScannedTools);
-
-    $$("#git-window-switcher .seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.gitWindowDays = Number(btn.dataset.days);
-        $$("#git-window-switcher .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      });
-    });
-    $("#btn-run-git").addEventListener("click", runGitAnalysis);
-    $("#btn-skip-git").addEventListener("click", skipGitAnalysis);
+    bindIntake();
+    $("#tf-cycle").onchange = () => {
+      const price = $("#tf-amount");
+      if ($("#tf-cycle").value === "free" || Number(price.value) === 0) price.value = "";
+      price.disabled = $("#tf-cycle").value === "free";
+    };
 
     // 台账筛选、排序与 CRUD
-    $("#ledger-search").addEventListener("input", refreshLedgerOnly);
-    $("#ledger-cat-filter").addEventListener("change", refreshLedgerOnly);
-    $("#ledger-status-filter").addEventListener("change", refreshLedgerOnly);
-    $("#ledger-sort").addEventListener("change", refreshLedgerOnly);
+    $("#ledger-search").addEventListener("input", renderLedger);
+    $("#ledger-cat-filter").addEventListener("change", renderLedger);
+    $("#ledger-status-filter").addEventListener("change", renderLedger);
+    $("#ledger-sort").addEventListener("change", renderLedger);
 
     $("#btn-add-tool").addEventListener("click", () => openToolModal(null));
     $("#btn-open-presets").addEventListener("click", openPresetsModal);
     $("#btn-empty-presets").addEventListener("click", openPresetsModal);
     $("#btn-export-json").addEventListener("click", () => {
-      window.location.href = apiUrl("/api/data/export");
+      const backup = {schema_version: 2, exported_at: new Date().toISOString(), ...state.ledger};
+      saveFile(new Blob([JSON.stringify(backup, null, 2)], {type: "application/json"}), "pencilcase-backup.json");
     });
 
     $("#input-import-json").addEventListener("change", async (e) => {
       const file = e.target.files[0];
       if (!file) return;
       try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        const res = await apiFetch("/api/data/import", {
-          method: "POST",
-          body: JSON.stringify({ data, replace: false }),
-        });
-        showToast(`成功导入 ${res.imported_count} 条记录`);
-        await refreshAll();
+        const mode = state.demo;
+        const original = state.ledger;
+        const backup = normalizeBackup(JSON.parse(await file.text()));
+        if (state.demo !== mode || original !== state.ledger) throw new Error("台账已切换，请重新选择备份");
+        if (!confirm("将导入 " + backup.tools.length + " 件工具，替换当前台账、设置与快照。确定继续？")) return;
+        await loadLedger(backup, state.demo, true);
+        showToast("已恢复备份");
       } catch (err) {
         showToast(`导入失败：${err.message}`, true);
       } finally {
@@ -1397,10 +1268,9 @@
     });
     $("#btn-confirm-clear").addEventListener("click", async () => {
       try {
-        await apiFetch("/api/tools/clear", { method: "POST", body: JSON.stringify({ confirm: true }) });
+        await loadLedger({tools: []}, state.demo, true);
         closeModal("modal-clear");
         state.simActions = {};
-        await refreshAll();
         showToast("台账已清空");
       } catch (err) {
         showToast(err.message, true);
@@ -1418,8 +1288,7 @@
       const delBtn = e.target.closest(".btn-del-tool");
       if (delBtn) {
         const id = Number(delBtn.dataset.id);
-        await apiFetch(`/api/tools/${id}`, { method: "DELETE" });
-        await refreshAll();
+        await updateLedger({tools: state.ledger.tools.filter((_, i) => i + 1 !== id)});
         showToast("已删除该工具记录");
         return;
       }
@@ -1428,8 +1297,7 @@
         const id = Number(statusBtn.dataset.id);
         const order = ["active", "idle", "cancelled"];
         const next = order[(order.indexOf(statusBtn.dataset.status) + 1) % order.length];
-        await apiFetch(`/api/tools/${id}`, { method: "PUT", body: JSON.stringify({ status: next }) });
-        await refreshAll();
+        await editTool(id, {status: next});
         showToast(`状态已切换为：${statusLabel(next)}`);
       }
     });
@@ -1458,13 +1326,11 @@
         return;
       }
       try {
-        const res = await apiFetch("/api/tools/presets", {
-          method: "POST",
-          body: JSON.stringify({ preset_ids: ids }),
-        });
+        const chosen = state.catalog.presets.filter(p => ids.includes(p.id));
+        await addTools(chosen.map(p => ({...p, source: "preset"})));
         closeModal("modal-presets");
-        await refreshAll();
-        showToast(`已批量添加 ${res.created_count} 项预设装备`);
+        switchTab("ledger");
+        showToast("已加入 " + chosen.length + " 项，请核对预设价格和用量");
       } catch (err) {
         showToast(err.message, true);
       }
@@ -1472,7 +1338,19 @@
 
     // 报告页交互
     $("#btn-save-snapshot").addEventListener("click", async () => {
-      await refreshAll(true);
+      const r = state.report;
+      if (!r.score.has_enough_data) return showToast("请先登记工具", true);
+      const history = state.ledger.history;
+      const snapshot = {
+        id: (history[0]?.id || 0) + 1, archive_id: r.archive_id, created_at: r.generated_at,
+        index_score: r.score.index_score, rank_title: r.score.rank.title,
+        monthly_recurring_cny: r.billing.monthly_recurring_cny,
+        annual_recurring_cny: r.billing.annual_recurring_cny,
+        annual_saveable_cny: r.annual_saveable_cny, tool_count: r.billing.active_tool_count,
+        active_paid_count: r.billing.active_paid_subscription_count,
+        idle_count: r.billing.idle_tool_count, roast_level: r.roast_level,
+      };
+      await updateLedger({history: [snapshot, ...history].slice(0, 20)});
       showToast("已保存本次体检快照至历史记录");
     });
     $("#btn-jump-export").addEventListener("click", () => {
@@ -1489,11 +1367,7 @@
       const cancelBtn = e.target.closest(".btn-mark-cancelled");
       if (!cancelBtn) return;
       const id = Number(cancelBtn.dataset.id);
-      await apiFetch(`/api/tools/${id}`, {
-        method: "PUT",
-        body: JSON.stringify({ status: "cancelled", auto_renew: false }),
-      });
-      await refreshAll();
+      await editTool(id, {status: "cancelled", auto_renew: false});
       showToast("已将该订阅标记为「已退订」，恭喜止损！");
     });
 
@@ -1531,8 +1405,7 @@
         if (p.action === "cancel_now" || p.action === "merge") {
           state.simActions[p.tool_id] = { action: "cancel" };
         } else if (p.action === "downgrade") {
-          const half = Math.max(0, Math.round(Number(p.monthly_cost_cny) * 0.5));
-          state.simActions[p.tool_id] = { action: "downgrade", target_monthly_cny: String(half) };
+          state.simActions[p.tool_id] = { action: "downgrade", target_monthly_cny: p.suggested_monthly_cny };
         } else if (p.action === "resell") {
           state.simActions[p.tool_id] = { action: "resell" };
         }
@@ -1552,9 +1425,20 @@
     $("#form-settings").addEventListener("submit", submitSettingsForm);
   }
 
-  // 初始化启动
-  document.addEventListener("DOMContentLoaded", () => {
-    bindEvents();
-    refreshAll();
+  window.addEventListener("unhandledrejection", e => {
+    showToast(e.reason?.message || "操作失败，请重试", true);
+    e.preventDefault();
+  });
+
+  document.addEventListener("DOMContentLoaded", async () => {
+    try {
+      state.catalog = await request("/api/bootstrap");
+      bindEvents();
+      await switchMode(state.demo);
+      $("#load-status").remove();
+      $("main").inert = $("header").inert = false;
+    } catch (err) {
+      $("#load-status").textContent = "加载失败。请检查网络和浏览器站点存储权限，再刷新重试。" + err.message;
+    }
   });
 })();

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 import time
@@ -36,7 +37,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=f"{APP_TITLE} (Pencilcase Audit) 网页审计服务")
     parser.add_argument("--host", default=DEFAULT_HOST, help="监听地址（默认 127.0.0.1，仅本机访问）")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="监听端口（默认 8765）")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", DEFAULT_PORT)), help="监听端口（默认 8765）")
     parser.add_argument("--no-browser", action="store_true", help="启动时不自动打开浏览器")
     parser.add_argument("--demo", action="store_true", help="启动时默认进入演示体验模式")
     args = parser.parse_args()
@@ -53,7 +54,7 @@ def main() -> None:
         threading.Thread(target=_open_browser_later, args=(url,), daemon=True).start()
 
     app = create_app(start_in_demo=args.demo)
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning", access_log=False, limit_concurrency=32)
 
 
 if __name__ == "__main__":

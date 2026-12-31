@@ -105,3 +105,31 @@ def test_report_exports_png_svg_html_consistency_and_privacy():
     assert "PRIVATE_REAL_NAME_888" not in html_txt
     assert "SUPER_PRIVATE_REMARK_999" not in html_txt
     assert "Cursor Pro" in html_txt  # 主动选择展示名称
+
+
+@pytest.mark.parametrize("format", ["html", "svg"])
+def test_default_full_export_masks_names_across_overlapping_tools(format):
+    tools = [
+        {"name": name, "category": "ai_llm", "tags": ["ai_chat"], "amount": "28"}
+        for name in ["PrivateFirst", "PrivateSecond"]
+    ]
+    response = client.post(f"/api/export/report?format={format}&variant=full", json={"tools": tools})
+    assert response.is_success
+    assert "Private" not in response.text
+    assert "¥***" in response.text
+    assert "¥56.00" in response.text
+
+
+def test_downgrade_uses_same_monthly_cents_as_simulator():
+    ledger = {"tools": [{"name": "Annual", "billing_cycle": "yearly", "amount": "999.96", "weekly_uses": 1}]}
+    rx = report(ledger)["prescriptions"][0]
+    assert rx["action"] == "downgrade"
+    assert rx["suggested_monthly_cny"] == "41.67"
+    action = {"tool_id": 1, "action": "downgrade", "target_monthly_cny": rx["suggested_monthly_cny"]}
+    result = client.post("/api/savings/simulate", json={"ledger": ledger, "actions": [action]})
+    assert result.json()["annual_savings_cny"] == rx["annual_saveable_cny"]
+
+
+def test_request_limits():
+    assert client.post("/api/report", json={"tools": [{"name": "A"}] * 201}).status_code == 422
+    assert client.post("/api/report", content=b" " * (2 * 1024 * 1024 + 1)).status_code == 413

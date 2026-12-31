@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -26,8 +27,15 @@ def create_app(
     )
 
     @app.middleware("http")
-    async def privacy_headers(request, call_next):
-        response = await call_next(request)
+    async def privacy_headers(request: Request, call_next):
+        # JSON requests from the UI always have a known length. Bound them before parsing.
+        length = request.headers.get("content-length", "")
+        if request.method == "POST" and (not length.isdigit() or len(length) > 9):
+            response = JSONResponse({"detail": "请提供请求体长度"}, status_code=411)
+        elif request.method == "POST" and int(length) > 2 * 1024 * 1024:
+            response = JSONResponse({"detail": "台账大小不能超过 2 MiB"}, status_code=413)
+        else:
+            response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
